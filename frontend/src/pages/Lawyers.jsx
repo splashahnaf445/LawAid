@@ -12,7 +12,6 @@ import {
 import VerifiedBadge from '../components/VerifiedBadge';
 import { searchLawyers, getLawyerDetail } from '../api/lawyers';
 
-// The API may name the UUID differently, so check the likely fields
 const getLawyerId = (lawyer) =>
   lawyer.id ?? lawyer.lawyer_id ?? lawyer.user_id ?? lawyer.user?.id;
 
