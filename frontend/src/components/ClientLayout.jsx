@@ -8,6 +8,8 @@ import {
 import { useAuth } from "../auth/AuthContext";
 
 import usePageAssets from "../hooks/usePageAssets";
+import { useEffect, useState } from "react";
+import { getUnreadCount } from "../api/notifications";
 
 
 const LINKS = [["dashboard", "Dashboard"],
@@ -16,7 +18,7 @@ const LINKS = [["dashboard", "Dashboard"],
                ["messages", "Messages"], 
                   ["my-cases", "My Cases"], 
                   ["ai-assistant", "AI Assistant"], 
-                  ["payments", "Payments"]];
+                  ["payments", "Payments"], ["notifications", "Notifications"]];
 
 const initials = (n = "") => n.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
@@ -28,6 +30,16 @@ export default function ClientLayout() {
   const { user, logout } = useAuth();
 
   const navigate = useNavigate();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => getUnreadCount().then((count) => { if (active) setUnreadCount(count); }).catch(() => {});
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("lawAid:notifications-updated", refresh);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("lawAid:notifications-updated", refresh); };
+  }, []);
 
   const onLogout = async (e) => {
 
