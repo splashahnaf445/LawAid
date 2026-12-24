@@ -26,6 +26,5 @@ urlpatterns = [
     # Modular Domain Apps
     path('api/auth/', include('accounts.urls')),
     path('api/lawyers/', include('lawyers.urls')),
-    # Usama (SYS-18): courts / practice areas for the registration forms
     path('api/reference/', include('lawyers.reference_urls')),
 ]

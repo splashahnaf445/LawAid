@@ -22,10 +22,8 @@ import Landing from './pages/Landing.jsx'
 import Lawyers from './pages/Lawyers.jsx'
 import Login from './pages/Login.jsx'
 import { ComingSoon, PortalHome } from './pages/Placeholders'
-import PortalLogin from './pages/PortalLogin'
 import RegisterClient from './pages/RegisterClient.jsx'
 import RegisterLawyer from './pages/RegisterLawyer.jsx'
-import RoleAccess from './pages/RoleAccess'
 import RoleSelect from './pages/RoleSelect.jsx'
 import ClientDashboard from './pages/client/ClientDashboard'
 
@@ -64,26 +62,11 @@ function Home() {
 
 function AppRoutes() {
   const navigate = useNavigate()
-  const { user, login } = useAuth()
+  const { user } = useAuth()
 
   const onNavigate = (tab) => {
     navigate(TAB_PATHS[tab] ?? '/')
     window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  // Ahnaf: after login, admins go to the verification queue, everyone else to the directory.
-  const handleLoginSuccess = (signedIn) => {
-    navigate(signedIn.role === 'admin' || signedIn.is_admin ? '/admin/verification' : '/lawyers')
-  }
-
-  // Ahnaf: demo "log in as admin" button on the verification page.
-  const handleLoginAsAdmin = async () => {
-    try {
-      handleLoginSuccess(await login('rahid.karim@lawaid.com.bd', 'LawAid@123'))
-    } catch {
-      alert('Could not auto-login as admin. Please sign in via the login page.')
-      navigate('/login')
-    }
   }
 
   return (
@@ -95,24 +78,20 @@ function AppRoutes() {
       <Route path="/register/client" element={<RegisterClient />} />
       <Route path="/register/lawyer" element={<RegisterLawyer />} />
 
-      {/* Saker (SYS-19): role chooser, portal logins, password reset placeholder */}
-      <Route path="/role-access" element={<RoleAccess />} />
-      <Route path="/client/login" element={<PortalLogin portal="client" />} />
-      <Route path="/lawyer/login" element={<PortalLogin portal="lawyer" />} />
-      <Route path="/admin/login" element={<PortalLogin portal="admin" />} />
-      <Route path="/forgot-password" element={<ComingSoon title="Forgot password (FR-5)" />} />
+      {/* One login page for every role; old addresses redirect to it */}
+      <Route path="/login" element={<Login />} />
+      {['/role-access', '/client/login', '/lawyer/login', '/admin/login'].map((path) => (
+        <Route key={path} path={path} element={<Navigate to="/login" replace />} />
+      ))}
+      <Route path="/forgot-password" element={<ComingSoon title="Forgot password" />} />
 
-      {/* Ahnaf (SYS-21/22): generic login, lawyer directory, admin verification queue */}
-      <Route
-        path="/login"
-        element={<VerificationLayout><Login onLoginSuccess={handleLoginSuccess} onNavigate={onNavigate} /></VerificationLayout>}
-      />
+      {/* Lawyer directory and admin verification queue */}
       <Route path="/lawyers" element={<VerificationLayout><Lawyers onNavigate={onNavigate} /></VerificationLayout>} />
       <Route
         path="/admin/verification"
         element={(
           <VerificationLayout>
-            <AdminVerification currentUser={user} onNavigate={onNavigate} onLoginAsAdmin={handleLoginAsAdmin} />
+            <AdminVerification currentUser={user} onNavigate={onNavigate} />
           </VerificationLayout>
         )}
       />

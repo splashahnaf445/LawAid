@@ -1,0 +1,10 @@
+/* Signed-in pages, using the tokens from base.css */
+.portal { max-width: 960px; margin: 0 auto; padding: 48px 24px; min-height: 60vh; }
+.portal p { color: var(--mut); }
+.portal button.btn { font: inherit; font-weight: 600; cursor: pointer; }
+.portal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-top: 24px; }
+.portal-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; font-weight: 600; }
+.portal-card:hover { border-color: var(--amber); }
+.portal-footer { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 24px; padding: 32px 24px; border-top: 1px solid var(--line); color: var(--mut); font-size: 13px; }
+.portal-footer h4 { color: var(--tx); margin: 0 0 8px; }
+.portal-footer a { display: block; padding: 2px 0; }

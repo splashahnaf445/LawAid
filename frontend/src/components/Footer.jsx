@@ -29,13 +29,13 @@ export default function Footer() {
 
           <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.85rem' }}>
             <button onClick={() => go('/lawyers')} style={{ background: 'transparent', color: '#94a3b8', cursor: 'pointer' }}>
-              Lawyer Directory (FR-3)
+              Lawyer Directory
             </button>
             <button onClick={() => go('/register/lawyer')} style={{ background: 'transparent', color: '#94a3b8', cursor: 'pointer' }}>
-              Advocate Verification (FR-2)
+              Advocate Verification
             </button>
             <button onClick={() => go('/admin/verification')} style={{ background: 'transparent', color: '#f59e0b', cursor: 'pointer' }}>
-              Admin Verification Queue (FR-38)
+              Admin Verification Queue
             </button>
           </div>
         </div>

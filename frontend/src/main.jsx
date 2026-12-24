@@ -5,6 +5,7 @@ import App from './App.jsx'
 import './styles/base.css'
 import './styles/auth.css'
 import './styles/landing.css'
+import './styles/portal.css'
 // Ahnaf's verification pages (scoped to .lv - see the file header)
 import './styles/verification.css'
 

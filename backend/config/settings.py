@@ -124,8 +124,6 @@ PASSWORD_HASHERS = [
 TEST_RUNNER = 'config.test_runner.LawAidTestRunner'
 
 # Password validation
-# Integration: Usama's registration rules (SYS-18) - length 8, not similar to email/name,
-# not a common password, not all digits, plus upper/lower/number/special (his validator).
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 8}},
@@ -162,10 +160,7 @@ if not DOCUMENT_ENCRYPTION_KEY:
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# ---------------------------------------------------------------------------
-# Saker (SYS-19): cookie-based JWT login - the main login flow used by the frontend.
-# Merged from backend/settings_append.py on his branch.
-# ---------------------------------------------------------------------------
+
 JWT_SIGNING_KEY = os.environ.get("JWT_SIGNING_KEY", SECRET_KEY)
 JWT_ISSUER = "lawaid"
 JWT_ACCESS_LIFETIME = timedelta(minutes=15)
@@ -179,15 +174,14 @@ JWT_COOKIE_SAMESITE = "Strict"
 
 # DRF configuration
 REST_FRAMEWORK = {
-    # Saker's authentication first (main flow); Ahnaf's SimpleJWT tokens from /api/auth/token/
-    # are still accepted (API contract), then Django session/basic auth for the admin site.
+    
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'accounts.authentication.JWTAuthentication',
         'rest_framework_simplejwt.authentication.JWTAuthentication',
         'rest_framework.authentication.SessionAuthentication',
         'rest_framework.authentication.BasicAuthentication',
     ),
-    # Saker: authenticated by default. Every public view sets AllowAny explicitly.
+
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
@@ -197,15 +191,13 @@ REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 10,
     'DEFAULT_THROTTLE_RATES': {
-        # Usama (SYS-18): registration views use ScopedRateThrottle(scope='register');
-        # the rate comes from REGISTER_THROTTLE_RATE in his .env.example.
+
         'register': os.getenv('REGISTER_THROTTLE_RATE', '20/hour'),
         # Saker (SYS-19)
         'login': '10/min',
         'refresh': '60/min',
     },
-    # Saker's settings_append.py also set "UNAUTHENTICATED_USER": None. It is not applied:
-    # Ahnaf's public lawyer views read request.user.is_authenticated, which fails on None.
+
 }
 
 SIMPLE_JWT = {
@@ -214,8 +206,7 @@ SIMPLE_JWT = {
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
-# CORS: an allow-list (Usama's CORS_ALLOWED_ORIGINS / Saker's CORS_ORIGINS) instead of
-# allowing every origin, because the refresh cookie is sent with credentials.
+
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
@@ -227,12 +218,6 @@ CORS_ALLOWED_ORIGINS = [
 CORS_ALLOW_CREDENTIALS = True
 CORS_EXPOSE_HEADERS = ["Retry-After"]
 
-# ---------------------------------------------------------------------------
-# Email (SYS-20 / SRS FR-5 – Password Recovery)
-# ---------------------------------------------------------------------------
-# In development (DEBUG=True) all emails are printed to the terminal.
-# In production, set EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
-# and the SMTP_* variables in your environment / .env file.
 EMAIL_BACKEND = os.getenv(
     'EMAIL_BACKEND',
     'django.core.mail.backends.console.EmailBackend',
@@ -244,8 +229,6 @@ EMAIL_HOST_USER     = os.getenv('SMTP_USER', '')
 EMAIL_HOST_PASSWORD = os.getenv('SMTP_PASSWORD', '')
 DEFAULT_FROM_EMAIL  = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@lawaid.local')
 
-# Front-end base URL used to build the reset link that is sent to the user.
-# Override with the real URL in production: FRONTEND_URL=https://lawaid.com
 FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:3000')
 
 # How long a password-reset token stays valid (minutes).
