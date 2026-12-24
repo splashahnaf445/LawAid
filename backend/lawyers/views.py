@@ -275,9 +275,14 @@ class AdminDocumentDecryptionView(APIView):
 
         try:
             decrypted_bytes = DocumentEncryptionService.read_and_decrypt_file(doc.file_url)
-        except Exception as exc:
+        except FileNotFoundError:
             return Response(
-                {'error': f"Failed to decrypt document: {str(exc)}"}, 
+                {'error': 'The file for this document is not on the server.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except ValueError:
+            return Response(
+                {'error': 'Could not decrypt: the file is damaged or the encryption key has changed.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 

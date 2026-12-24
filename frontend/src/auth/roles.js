@@ -4,7 +4,7 @@ export const ROLE_HOME = {
       admin: "/admin/dashboard" 
     };
 export const ROLE_LOGIN = {
-     client: "/client/login",
-      lawyer: "/lawyer/login",
-       admin: "/admin/login" 
-    };
+  client: "/login",
+  lawyer: "/login",
+  admin: "/login",
+};

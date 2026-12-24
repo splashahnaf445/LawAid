@@ -2,7 +2,7 @@ import React from 'react';
 import { ShieldCheck } from 'lucide-react';
 
 /**
- * LawAid Official Verification Badge (SRS FR-3, FR-38)
+ * LawAid Official Verification Badge
  * Displayed exclusively when verification_status === 'approved'.
  */
 export default function VerifiedBadge({
@@ -43,17 +43,17 @@ export default function VerifiedBadge({
             Bangladesh Bar Council Verified
           </div>
           {sanad && (
-            <div style={{ color: '#e2e8f0', fontSize: '0.72rem' }}>
+            <div style={{ color: 'var(--tx)', fontSize: '0.72rem' }}>
               Sanad No: <span style={{ fontFamily: 'monospace' }}>{sanad}</span>
             </div>
           )}
           {date && (
-            <div style={{ color: '#94a3b8', fontSize: '0.7rem', marginTop: '2px' }}>
+            <div style={{ color: 'var(--mut)', fontSize: '0.7rem', marginTop: '2px' }}>
               Approved: {new Date(date).toLocaleDateString('en-GB')}
             </div>
           )}
-          <div style={{ color: '#94a3b8', fontSize: '0.68rem', marginTop: '4px', borderTop: '1px solid #334155', paddingTop: '3px' }}>
-            Identity & documents authenticated (SRS FR-3)
+          <div style={{ color: 'var(--mut)', fontSize: '0.68rem', marginTop: '4px', borderTop: '1px solid var(--line)', paddingTop: '3px' }}>
+            Identity & documents authenticated
           </div>
         </span>
       )}

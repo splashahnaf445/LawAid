@@ -7,7 +7,6 @@ import {
 
 import { useAuth } from "../auth/AuthContext";
 
-import usePageAssets from "../hooks/usePageAssets";
 
 
 const LINKS = [["dashboard", "Dashboard"],
@@ -23,8 +22,6 @@ const initials = (n = "") => n.split(" ").map((w) => w[0]).slice(0, 2).join("").
 
 export default function ClientLayout() {
 
-  usePageAssets({ css: ["/assets/css/base.css", "/assets/css/client/shared.css"], bodyClass: "theme-client" });
-
   const { user, logout } = useAuth();
 
   const navigate = useNavigate();
@@ -33,7 +30,7 @@ export default function ClientLayout() {
 
     e.preventDefault();
     await logout();
-    navigate("/client/login", { replace: true });
+    navigate("/login", { replace: true });
     
   };
 
@@ -44,7 +41,7 @@ export default function ClientLayout() {
         {LINKS.map(([p, t]) => (
           <NavLink key={p} to={`/client/${p}`} className={({ isActive }) => (isActive ? "on" : undefined)}>{t}</NavLink>
         ))}
-        <a href="/client/login" onClick={onLogout}>Log Out</a>
+        <a href="/login" onClick={onLogout}>Log Out</a>
       </nav>
       <div className="user">
         {user.avatar_url ? <img src={user.avatar_url} alt="" /> :
@@ -55,10 +52,9 @@ export default function ClientLayout() {
 
     <Outlet />
 
-    <footer>
+    <footer className="portal-footer">
       <div><div className="brand"><span className="logo">⚖</span>LawAid</div>
-        <p style={{ marginTop: 14 }}><b>Chamber Address:</b> Supreme Court Bar Annex Building, Ramna, Dhaka 1000, Bangladesh</p>
-        <p><b>Direct Line:</b> +880 1700-000000</p></div>
+        <p style={{ marginTop: 14 }}><b>Chamber Address:</b> Supreme Court Bar Annex Building, Ramna, Dhaka 1000, Bangladesh</p></div>
       <div><h4>Solutions</h4><Link to="/client/find-lawyers">Client Consultation</Link><Link to="/client/find-lawyers">Supreme Court Advocates</Link><Link to="/client/appointments">Hearing Date Tracking</Link><Link to="/client/payments">Fee &amp; Invoicing</Link></div>
       <div><h4>Company</h4><a href="#">About Us</a><a href="#">Our Advocates</a><a href="#">Contact Us</a></div>
       <div><h4>Resources</h4><a href="#">Help Center</a><Link to="/client/ai-assistant">AI Assistant Guide</Link></div>
