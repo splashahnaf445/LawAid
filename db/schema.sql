@@ -613,6 +613,19 @@ CREATE INDEX idx_notif_user   ON notifications (user_id, created_at DESC);
 CREATE INDEX idx_notif_queue  ON notifications (scheduled_for) WHERE status = 'queued';
 CREATE INDEX idx_notif_unread ON notifications (user_id) WHERE read_at IS NULL;
 
+-- Reusable notification content. Provider-specific credentials stay in environment variables.
+CREATE TABLE notification_templates (
+  id             uuid PRIMARY KEY DEFAULT uuidv7(),
+  key            text NOT NULL,
+  channel        notif_channel NOT NULL,
+  title_template text NOT NULL,
+  body_template  text NOT NULL,
+  is_active      boolean NOT NULL DEFAULT true,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (key, channel)
+);
+
 CREATE TABLE audit_logs (
   id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   actor_id    uuid REFERENCES users(id) ON DELETE SET NULL,
