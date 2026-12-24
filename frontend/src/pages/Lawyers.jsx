@@ -1,20 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import {
   Search,
-  Filter,
   MapPin,
   Building2,
   Clock,
-  Briefcase,
   ShieldCheck,
   Eye,
   X,
-  Phone,
-  Mail,
   Scale
 } from 'lucide-react';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { searchLawyers, getLawyerDetail } from '../api/lawyers';
+
+// The API may name the UUID differently, so check the likely fields
+const getLawyerId = (lawyer) =>
+  lawyer.id ?? lawyer.lawyer_id ?? lawyer.user_id ?? lawyer.user?.id;
 
 export default function Lawyers({ onNavigate }) {
   const [lawyers, setLawyers] = useState([]);
@@ -30,15 +30,13 @@ export default function Lawyers({ onNavigate }) {
   const [selectedLawyer, setSelectedLawyer] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  const fetchLawyers = async () => {
+  const fetchLawyers = async (
+    filters = { q: searchQuery, district: selectedDistrict, court: selectedCourt }
+  ) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await searchLawyers({
-        q: searchQuery,
-        district: selectedDistrict,
-        court: selectedCourt,
-      });
+      const data = await searchLawyers(filters);
       setLawyers(Array.isArray(data) ? data : data.results || []);
     } catch (err) {
       setError('Unable to fetch lawyers list. Make sure backend service is running.');
@@ -56,7 +54,18 @@ export default function Lawyers({ onNavigate }) {
     fetchLawyers();
   };
 
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedDistrict('');
+    setSelectedCourt('');
+    fetchLawyers({ q: '', district: '', court: '' });
+  };
+
   const handleOpenDetail = async (lawyerId) => {
+    if (!lawyerId) {
+      alert('This advocate has no ID in the API response.');
+      return;
+    }
     setDetailLoading(true);
     try {
       const detail = await getLawyerDetail(lawyerId);
@@ -118,9 +127,8 @@ export default function Lawyers({ onNavigate }) {
               Verified advocates only
             </div>
             <div style={{ fontSize: '0.825rem', color: 'var(--amber)', lineHeight: 1.4, marginTop: '2px' }}>
-              Unverified and pending applicants are strictly filtered out by the backend database query. Only
-              practitioners whose National ID and Bar Council Sanad have been verified by platform administrators
-              appear with the LawAid Verified Badge.
+              Only advocates whose National ID and Bar Council Sanad have been verified by platform
+              administrators appear with the LawAid Verified Badge.
             </div>
           </div>
         </div>
@@ -145,7 +153,7 @@ export default function Lawyers({ onNavigate }) {
             >
               <option value="">All Districts</option>
               <option value="Dhaka">Dhaka</option>
-              <option value="Chittagong">Chittagong</option>
+              <option value="Chattogram">Chattogram</option>
               <option value="Sylhet">Sylhet</option>
               <option value="Rajshahi">Rajshahi</option>
               <option value="Khulna">Khulna</option>
@@ -176,74 +184,83 @@ export default function Lawyers({ onNavigate }) {
         {/* Lawyer Cards Grid */}
         {!loading && !error && lawyers.length > 0 && (
           <div className="lawyer-grid">
-            {lawyers.map((lawyer) => (
-              <div key={lawyer.id} className="lawyer-card">
-                <div className="lawyer-card-header">
-                  <div className="lawyer-avatar">
-                    {lawyer.full_name ? lawyer.full_name.charAt(0) : 'A'}
+            {lawyers.map((lawyer) => {
+              const lawyerId = getLawyerId(lawyer);
+
+              return (
+                <div key={lawyerId ?? lawyer.bar_council_no} className="lawyer-card">
+                  <div className="lawyer-card-header">
+                    <div className="lawyer-avatar">
+                      {lawyer.full_name ? lawyer.full_name.charAt(0) : 'A'}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div className="lawyer-name">
+                        <span>{lawyer.full_name}</span>
+                        {lawyer.is_verified && (
+                          <VerifiedBadge
+                            badgeInfo={lawyer.badge}
+                            sanadNumber={lawyer.bar_council_no}
+                            size="sm"
+                          />
+                        )}
+                      </div>
+                      <div className="lawyer-headline">
+                        {lawyer.headline || 'Advocate'}
+                      </div>
+                    </div>
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <div className="lawyer-name">
-                      <span>{lawyer.full_name}</span>
-                      {/* VERIFIED BADGE */}
+
+                  <div className="lawyer-meta">
+                    <div className="lawyer-meta-item">
+                      <Scale size={15} color="var(--amber)" />
+                      <span><strong>Bar Sanad:</strong> {lawyer.bar_council_no}</span>
+                    </div>
+                    <div className="lawyer-meta-item">
+                      <Building2 size={15} color="var(--amber)" />
+                      <span><strong>Court:</strong> {lawyer.primary_court_name || 'Not specified'}</span>
+                    </div>
+                    <div className="lawyer-meta-item">
+                      <Clock size={15} color="var(--amber)" />
+                      <span><strong>Experience:</strong> {lawyer.years_experience} years</span>
+                    </div>
+                    <div className="lawyer-meta-item">
+                      <MapPin size={15} color="var(--amber)" />
+                      <span><strong>Location:</strong> {lawyer.district || 'Not specified'}</span>
+                    </div>
+                  </div>
+
+                  {/* Practice Areas */}
+                  {lawyer.practice_areas && lawyer.practice_areas.length > 0 && (
+                    <div className="practice-tags">
+                      {lawyer.practice_areas.map((area, idx) => (
+                        <span key={idx} className="tag-item">
+                          {typeof area === 'string' ? area : area.name_en}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 'auto', paddingTop: '1rem', borderTop: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--ok)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
                       {lawyer.is_verified && (
-                        <VerifiedBadge
-                          badgeInfo={lawyer.badge}
-                          sanadNumber={lawyer.bar_council_no}
-                          size="sm"
-                        />
+                        <>
+                          <ShieldCheck size={14} /> Bar Verified
+                        </>
                       )}
                     </div>
-                    <div className="lawyer-headline">
-                      {lawyer.headline || 'Advocate, High Court Division'}
-                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => handleOpenDetail(lawyerId)}
+                      disabled={detailLoading}
+                    >
+                      <Eye size={14} />
+                      <span>View Profile</span>
+                    </button>
                   </div>
                 </div>
-
-                <div className="lawyer-meta">
-                  <div className="lawyer-meta-item">
-                    <Scale size={15} color="var(--amber)" />
-                    <span><strong>Bar Sanad:</strong> {lawyer.bar_council_no}</span>
-                  </div>
-                  <div className="lawyer-meta-item">
-                    <Building2 size={15} color="var(--amber)" />
-                    <span><strong>Court:</strong> {lawyer.primary_court_name || 'Supreme Court of Bangladesh'}</span>
-                  </div>
-                  <div className="lawyer-meta-item">
-                    <Clock size={15} color="var(--amber)" />
-                    <span><strong>Experience:</strong> {lawyer.years_experience} years</span>
-                  </div>
-                  <div className="lawyer-meta-item">
-                    <MapPin size={15} color="var(--amber)" />
-                    <span><strong>Location:</strong> {lawyer.district || 'Dhaka'}</span>
-                  </div>
-                </div>
-
-                {/* Practice Areas */}
-                {lawyer.practice_areas && lawyer.practice_areas.length > 0 && (
-                  <div className="practice-tags">
-                    {lawyer.practice_areas.map((area, idx) => (
-                      <span key={idx} className="tag-item">
-                        {typeof area === 'string' ? area : area.name_en}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div style={{ marginTop: 'auto', paddingTop: '1rem', borderTop: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--ok)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <ShieldCheck size={14} /> Bar Verified
-                  </div>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => handleOpenDetail(lawyer.id)}
-                  >
-                    <Eye size={14} />
-                    <span>View Profile</span>
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -263,18 +280,9 @@ export default function Lawyers({ onNavigate }) {
               No Verified Advocates Found
             </h3>
             <p style={{ color: 'var(--mut)', fontSize: '0.9rem', maxWidth: '480px', margin: '0.5rem auto 1.5rem' }}>
-              No approved lawyers match your query. Remember, lawyers in "pending" or "rejected" status are
-              automatically hidden from public search.
+              No approved lawyers match your search. Try different keywords or reset the filters.
             </p>
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedDistrict('');
-                setSelectedCourt('');
-                fetchLawyers();
-              }}
-            >
+            <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
               Reset Filters
             </button>
           </div>
@@ -294,6 +302,7 @@ export default function Lawyers({ onNavigate }) {
                   )}
                 </div>
                 <button
+                  type="button"
                   className="modal-close"
                   onClick={() => setSelectedLawyer(null)}
                   title="Close"
@@ -307,7 +316,7 @@ export default function Lawyers({ onNavigate }) {
                   {selectedLawyer.headline}
                 </div>
                 <p style={{ color: 'var(--tx)', fontSize: '0.9rem', lineHeight: 1.6 }}>
-                  {selectedLawyer.bio || 'Advocate practicing before the High Court Division and subordinate judicial courts.'}
+                  {selectedLawyer.bio || 'No biography provided.'}
                 </p>
               </div>
 
@@ -318,11 +327,11 @@ export default function Lawyers({ onNavigate }) {
                 </div>
                 <div>
                   <span style={{ color: 'var(--mut)' }}>Bar Association:</span>
-                  <div style={{ fontWeight: 700, color: 'var(--tx)' }}>{selectedLawyer.bar_association || 'Dhaka Bar Association'}</div>
+                  <div style={{ fontWeight: 700, color: 'var(--tx)' }}>{selectedLawyer.bar_association || 'Not specified'}</div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--mut)' }}>Primary Court:</span>
-                  <div style={{ fontWeight: 700, color: 'var(--tx)' }}>{selectedLawyer.primary_court_name}</div>
+                  <div style={{ fontWeight: 700, color: 'var(--tx)' }}>{selectedLawyer.primary_court_name || 'Not specified'}</div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--mut)' }}>Experience:</span>
@@ -330,22 +339,21 @@ export default function Lawyers({ onNavigate }) {
                 </div>
                 <div style={{ gridColumn: 'span 2' }}>
                   <span style={{ color: 'var(--mut)' }}>Chamber Address:</span>
-                  <div style={{ fontWeight: 600, color: 'var(--tx)' }}>{selectedLawyer.chamber_address || 'Supreme Court Bar Association Annex'}</div>
+                  <div style={{ fontWeight: 600, color: 'var(--tx)' }}>{selectedLawyer.chamber_address || 'Not specified'}</div>
                 </div>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
                 <button
+                  type="button"
                   className="btn btn-secondary"
                   onClick={() => setSelectedLawyer(null)}
                 >
                   Close
                 </button>
-                <button
-                  className="btn btn-primary"
-                  onClick={() => alert(`Consultation request sent to Advocate ${selectedLawyer.full_name}!`)}
-                >
-                  Request Legal Consultation
+                {/* Enable once a booking API is connected */}
+                <button type="button" className="btn btn-primary" disabled>
+                  Consultation booking coming soon
                 </button>
               </div>
             </div>
