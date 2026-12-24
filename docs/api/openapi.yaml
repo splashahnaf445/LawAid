@@ -1294,31 +1294,33 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /api/lawyers/{lawyer_id}/slots/:
+  /api/v1/lawyers/{lawyer_id}/slots/:
     get:
       tags: [Availability]
       summary: Open slots of a verified lawyer
       description: |
         Unbooked future `lawyer_availability_slots` of an approved lawyer.
 
-        **Roles:** public.
+        **Roles:** client, lawyer, admin (authenticated). Unverified lawyers return 404
+        unless the caller is the lawyer owner or an admin.
       operationId: listLawyerOpenSlots
-      x-status: planned
-      x-owner: unassigned
-      x-jira: SYS-27
-      x-roles: [public]
-      security: []
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-90
+      x-branch: feature/SYS-90-appointments-foundation
+      x-merged-to-main: false
+      x-roles: [client, lawyer, admin]
       parameters:
         - $ref: '#/components/parameters/LawyerId'
         - name: from
           in: query
-          description: Start of the window (default now).
+          description: Start of the window (default now; past values are clamped to now).
           schema:
             type: string
             format: date-time
         - name: to
           in: query
-          description: End of the window (default now + 14 days).
+          description: Optional end of the window (must not be earlier than start).
           schema:
             type: string
             format: date-time
@@ -1334,7 +1336,7 @@ paths:
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
-          $ref: '#/components/responses/InvalidTokenOnPublic'
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1460,7 +1462,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /api/appointments/:
+  /api/v1/appointments/:
     get:
       tags: [Appointments]
       summary: List my appointments
@@ -1470,9 +1472,11 @@ paths:
 
         **Roles:** client, lawyer, admin.
       operationId: listAppointments
-      x-status: planned
-      x-owner: unassigned
-      x-jira: SYS-28
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-90
+      x-branch: feature/SYS-90-appointments-foundation
+      x-merged-to-main: false
       x-roles: [client, lawyer, admin]
       parameters:
         - name: status
@@ -1502,7 +1506,8 @@ paths:
         Reserves the slot and creates the appointment with status `slot_reserved` and a
         `hold_expires_at` (unpaid holds expire). Free sessions (`fee_amount = 0`) go
         straight to `awaiting_lawyer`. Only approved lawyers can be booked (database
-        trigger, FR-3).
+        trigger, FR-3). Server-controlled fields (`status`, `fee_amount`, `client_id`,
+        `is_sos`, etc.) sent by clients are ignored.
 
         **State machine** (SYS-30, SRS 7.7): `slot_reserved` -> `payment_pending` ->
         `awaiting_lawyer` -> `confirmed` | `declined` | `rescheduled`;
@@ -1513,9 +1518,11 @@ paths:
 
         **Roles:** client.
       operationId: createAppointment
-      x-status: planned
-      x-owner: unassigned
-      x-jira: SYS-28
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-90
+      x-branch: feature/SYS-90-appointments-foundation
+      x-merged-to-main: false
       x-roles: [client]
       requestBody:
         required: true
@@ -1539,7 +1546,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The slot is already booked or the lawyer is not verified.
+          description: The slot is already booked, in the past, or the lawyer is not verified.
           content:
             application/json:
               schema:
@@ -1547,16 +1554,19 @@ paths:
               example:
                 detail: This slot is no longer available.
 
-  /api/appointments/{appointment_id}/:
+  /api/v1/appointments/{appointment_id}/:
     get:
       tags: [Appointments]
       summary: Get an appointment
       description: |
-        **Roles:** the appointment's client or lawyer, or an admin.
+        **Roles:** the appointment's client or lawyer, or an admin. Others receive 404.
+        Generic PUT/PATCH/DELETE updates are disabled (405).
       operationId: getAppointment
-      x-status: planned
-      x-owner: unassigned
-      x-jira: SYS-28
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-90
+      x-branch: feature/SYS-90-appointments-foundation
+      x-merged-to-main: false
       x-roles: [client, lawyer, admin]
       parameters:
         - $ref: '#/components/parameters/AppointmentId'

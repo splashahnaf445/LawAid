@@ -1,0 +1,323 @@
+"""
+Appointment and availability slot views (SYS-90).
+
+Endpoints (routed under /api/v1/ in config/urls.py):
+  GET  /api/v1/lawyers/<lawyer_id>/slots/  - free future slots for an approved lawyer
+  GET  /api/v1/appointments/               - list caller's own appointments (paginated)
+  POST /api/v1/appointments/               - book an open slot (client only; 409 if taken)
+  GET  /api/v1/appointments/<pk>/          - detail for own appointment (404 for others)
+
+Explicit, limited APIViews are used instead of a generic ModelViewSet so clients
+cannot perform arbitrary updates or overwrite server-controlled fields (status, fee).
+"""
+from datetime import timedelta
+from decimal import Decimal
+
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from rest_framework import permissions, status
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.models import ClientProfile, UserRole
+from lawyers.models import LawyerProfile, VerificationStatus
+from .models import (
+    Appointment,
+    AppointmentStatus,
+    AvailabilitySlot,
+    INACTIVE_SLOT_STATUSES,
+)
+from .serializers import (
+    AppointmentCreateSerializer,
+    AppointmentSerializer,
+    AvailabilitySlotSerializer,
+)
+
+HOLD_DURATION_MINUTES = 15
+
+
+def _is_admin(user) -> bool:
+    return bool(
+        user
+        and user.is_authenticated
+        and (getattr(user, 'role', None) == UserRole.ADMIN or user.is_staff or user.is_superuser)
+    )
+
+
+def _appointments_queryset_for_user(user):
+    """
+    Scope appointments strictly to rows the caller owns:
+    - client: rows where client_id == user.id
+    - lawyer: rows where lawyer_id == user.id
+    - admin:  all rows
+    - anyone else: empty queryset (yields 404 on detail)
+    """
+    base = Appointment.objects.select_related('client', 'lawyer', 'slot', 'practice_area')
+    if _is_admin(user):
+        return base
+    role = getattr(user, 'role', None)
+    if role == UserRole.CLIENT:
+        return base.filter(client_id=user.id)
+    if role == UserRole.LAWYER:
+        return base.filter(lawyer_id=user.id)
+    return base.filter(Q(client_id=user.id) | Q(lawyer_id=user.id))
+
+
+def _set_pg_actor(user_id):
+    """Set transaction-local lawaid.user_id so DB triggers record changed_by."""
+    if connection.vendor == 'postgresql':
+        with connection.cursor() as cur:
+            cur.execute("SELECT set_config('lawaid.user_id', %s, true)", [str(user_id)])
+
+
+class LawyerOpenSlotsView(APIView):
+    """
+    GET /api/v1/lawyers/<lawyer_id>/slots/
+
+    Returns unbooked future availability slots for an approved lawyer,
+    earliest first. Supports optional ?from= and ?to= ISO-8601 datetime filters.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, lawyer_id, *args, **kwargs):
+        lawyer = get_object_or_404(LawyerProfile, user_id=lawyer_id)
+
+        user = request.user
+        is_owner = user.id == lawyer.user_id
+        if lawyer.verification_status != VerificationStatus.APPROVED and not (_is_admin(user) or is_owner):
+            return Response(
+                {'detail': 'Not found.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        now = timezone.now()
+        window_start = now
+        window_end = None
+
+        from_param = request.query_params.get('from')
+        if from_param:
+            parsed = parse_datetime(from_param)
+            if parsed is None:
+                return Response(
+                    {'from': ['Enter a valid ISO-8601 date-time.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if timezone.is_naive(parsed):
+                parsed = timezone.make_aware(parsed)
+            # Never expose slots already in the past.
+            window_start = max(parsed, now)
+
+        to_param = request.query_params.get('to')
+        if to_param:
+            parsed = parse_datetime(to_param)
+            if parsed is None:
+                return Response(
+                    {'to': ['Enter a valid ISO-8601 date-time.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if timezone.is_naive(parsed):
+                parsed = timezone.make_aware(parsed)
+            if parsed < window_start:
+                return Response(
+                    {'to': ['End of window must not be earlier than start.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            window_end = parsed
+
+        qs = AvailabilitySlot.objects.filter(
+            lawyer_id=lawyer.user_id,
+            is_booked=False,
+            starts_at__gt=window_start,
+        )
+        if window_end is not None:
+            qs = qs.filter(starts_at__lte=window_end)
+
+        # Also exclude any slot with an active appointment row (defensive against stale flags).
+        qs = qs.exclude(
+            Q(appointments__isnull=False)
+            & ~Q(appointments__status__in=INACTIVE_SLOT_STATUSES)
+        ).distinct().order_by('starts_at')
+
+        serializer = AvailabilitySlotSerializer(qs, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class AppointmentListCreateView(APIView):
+    """
+    GET  /api/v1/appointments/ - paginated list of caller's own appointments
+    POST /api/v1/appointments/ - reserve an open slot (client only; 409 if taken)
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        queryset = _appointments_queryset_for_user(request.user)
+
+        status_param = request.query_params.get('status')
+        if status_param:
+            if status_param not in AppointmentStatus.values:
+                return Response(
+                    {'status': [f"Invalid status. Must be one of: {', '.join(AppointmentStatus.values)}."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(status=status_param)
+
+        queryset = queryset.order_by('-scheduled_start')
+
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        serializer = AppointmentSerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
+
+    def post(self, request, *args, **kwargs):
+        user = request.user
+        if getattr(user, 'role', None) != UserRole.CLIENT:
+            return Response(
+                {'detail': 'Only clients can book appointments.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        client_profile = ClientProfile.objects.filter(user_id=user.id).first()
+        if client_profile is None:
+            return Response(
+                {'detail': 'Client profile not found.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = AppointmentCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        lawyer_id = data['lawyer_id']
+        slot_id = data['slot_id']
+        chosen_format = data['format']
+
+        try:
+            with transaction.atomic():
+                lawyer = LawyerProfile.objects.filter(user_id=lawyer_id).first()
+                if lawyer is None:
+                    return Response(
+                        {'detail': 'Lawyer not found.'},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+                if lawyer.verification_status != VerificationStatus.APPROVED:
+                    return Response(
+                        {'detail': 'This lawyer is not verified and cannot be booked.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                slot = (
+                    AvailabilitySlot.objects.select_for_update()
+                    .filter(id=slot_id, lawyer_id=lawyer_id)
+                    .first()
+                )
+                if slot is None:
+                    return Response(
+                        {'detail': 'Availability slot not found.'},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+
+                if slot.starts_at <= timezone.now():
+                    return Response(
+                        {'detail': 'This slot is in the past and cannot be booked.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                active_booking_exists = (
+                    Appointment.objects.filter(slot_id=slot.id)
+                    .exclude(status__in=INACTIVE_SLOT_STATUSES)
+                    .exists()
+                )
+                if slot.is_booked or active_booking_exists:
+                    return Response(
+                        {'detail': 'This slot is no longer available.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                allowed_formats = slot.get_formats_list()
+                if allowed_formats and chosen_format not in allowed_formats:
+                    return Response(
+                        {'format': ['Selected format is not available for this slot.']},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                # Server-controlled fee and initial status (never taken from request body).
+                if lawyer.offers_free_session or lawyer.consultation_fee == 0:
+                    fee_amount = Decimal('0.00')
+                    initial_status = AppointmentStatus.AWAITING_LAWYER
+                    hold_expires_at = None
+                else:
+                    fee_amount = lawyer.consultation_fee
+                    initial_status = AppointmentStatus.SLOT_RESERVED
+                    hold_expires_at = timezone.now() + timedelta(minutes=HOLD_DURATION_MINUTES)
+
+                _set_pg_actor(user.id)
+
+                appointment = Appointment.objects.create(
+                    client=client_profile,
+                    lawyer=lawyer,
+                    slot=slot,
+                    case_id=data.get('case_id'),
+                    practice_area_id=data.get('practice_area_id'),
+                    format=chosen_format,
+                    status=initial_status,
+                    scheduled_start=slot.starts_at,
+                    scheduled_end=slot.ends_at,
+                    issue_summary=data.get('issue_summary') or None,
+                    fee_amount=fee_amount,
+                    is_sos=False,
+                    ai_recommended=False,
+                    hold_expires_at=hold_expires_at,
+                )
+
+                # Keep slot flag in sync even on backends without DB triggers (PostgreSQL trigger also does this).
+                if not slot.is_booked:
+                    slot.is_booked = True
+                    slot.save(update_fields=['is_booked'])
+
+                # Re-fetch so PostgreSQL-generated column (is_free) and triggers are populated.
+                appointment.refresh_from_db()
+        except IntegrityError as exc:
+            err_text = str(exc).lower()
+            if 'uq_appt_active_slot' in err_text or 'slot' in err_text:
+                return Response(
+                    {'detail': 'This slot is no longer available.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if 'not verified' in err_text or 'chk_lawyer_approved' in err_text:
+                return Response(
+                    {'detail': 'This lawyer is not verified and cannot be booked.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if 'case_id' in err_text:
+                return Response(
+                    {'case_id': ['Referenced case does not exist.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            return Response(
+                {'detail': 'Appointment could not be created due to a data conflict.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        return Response(
+            AppointmentSerializer(appointment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AppointmentDetailView(APIView):
+    """
+    GET /api/v1/appointments/<pk>/
+
+    Returns the appointment if the caller is its client, its lawyer, or an admin.
+    Anyone else receives 404 Not Found.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk, *args, **kwargs):
+        queryset = _appointments_queryset_for_user(request.user)
+        appointment = get_object_or_404(queryset, pk=pk)
+        return Response(AppointmentSerializer(appointment).data, status=status.HTTP_200_OK)
