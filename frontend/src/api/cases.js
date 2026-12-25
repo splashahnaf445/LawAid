@@ -21,6 +21,12 @@ export const CASE_STATUS_LABELS = {
   closed: "Closed",
 };
 
+export const URGENCY_OPTIONS = [
+  { value: "regular", label: "Regular" },
+  { value: "urgent", label: "Urgent" },
+  { value: "vacation_bench", label: "Vacation Bench" },
+];
+
 export const URGENCY_LABELS = {
   regular: "Regular",
   urgent: "Urgent",
@@ -101,5 +107,25 @@ export async function getCaseDocuments(caseId) {
 
 export async function getCaseUpdates(caseId) {
   const { data } = await api.get(`/v1/cases/${caseId}/updates/`);
+  return Array.isArray(data) ? data : data.results || [];
+}
+
+export async function createCase(payload) {
+  const { data } = await api.post("/v1/cases/", payload);
+  return data;
+}
+
+export async function updateCase(caseId, payload) {
+  const { data } = await api.patch(`/v1/cases/${caseId}/`, payload);
+  return data;
+}
+
+export async function listMyLawyerClients() {
+  const { data } = await api.get("/v1/lawyers/me/clients/");
+  return Array.isArray(data) ? data : data.results || [];
+}
+
+export async function listReferenceCourts() {
+  const { data } = await api.get("/reference/courts/");
   return Array.isArray(data) ? data : data.results || [];
 }

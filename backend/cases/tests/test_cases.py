@@ -428,8 +428,17 @@ class CasesAPITests(TestCase):
 
     def test_write_methods_return_405(self):
         self.api.force_authenticate(user=self.lawyer_user_1)
-        for name, url in self.urls.items():
-            for method in ('post', 'put', 'patch', 'delete'):
+        # POST /api/v1/cases/ and PATCH /api/v1/cases/<id>/ are implemented in SYS-34.
+        disallowed = {
+            'list': ('put', 'patch', 'delete'),
+            'detail': ('post', 'put', 'delete'),
+            'hearings': ('post', 'put', 'patch', 'delete'),
+            'documents': ('post', 'put', 'patch', 'delete'),
+            'updates': ('post', 'put', 'patch', 'delete'),
+        }
+        for name, methods in disallowed.items():
+            url = self.urls[name]
+            for method in methods:
                 res = getattr(self.api, method)(url, {'title': 'nope'}, format='json')
                 self.assertEqual(
                     res.status_code,
