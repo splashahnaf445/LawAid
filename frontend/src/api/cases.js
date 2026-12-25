@@ -129,3 +129,27 @@ export async function listReferenceCourts() {
   const { data } = await api.get("/reference/courts/");
   return Array.isArray(data) ? data : data.results || [];
 }
+
+export async function createHearing(caseId, payload) {
+  const { data } = await api.post(`/v1/cases/${caseId}/hearings/`, payload);
+  return data;
+}
+
+export async function updateHearing(caseId, hearingId, payload) {
+  const { data } = await api.patch(`/v1/cases/${caseId}/hearings/${hearingId}/`, payload);
+  return data;
+}
+
+/** ISO datetime -> "YYYY-MM-DDTHH:mm" in Asia/Dhaka, for <input type="datetime-local">. */
+export function toDhakaInputValue(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  // Bangladesh is UTC+6 all year (no daylight saving time).
+  return new Date(d.getTime() + 6 * 60 * 60 * 1000).toISOString().slice(0, 16);
+}
+
+/** "YYYY-MM-DDTHH:mm" typed as Asia/Dhaka time -> ISO datetime with offset. */
+export function fromDhakaInputValue(value) {
+  return value ? `${value}:00+06:00` : null;
+}

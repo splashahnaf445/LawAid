@@ -2609,7 +2609,6 @@ paths:
       summary: List hearings of a case
       description: |
         Ordered chronologically by `hearing_at`. Non-members receive `404 Not Found`.
-        Write operations are tracked in SYS-35 and currently return `405 Method Not Allowed`.
 
         **Roles:** the case's client, lawyer, or team member.
       operationId: listCaseHearingsV1
@@ -2632,6 +2631,93 @@ paths:
                   $ref: '#/components/schemas/CaseHearing'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Cases]
+      summary: Add a hearing
+      description: |
+        Adds a hearing to the case. `status` defaults to `scheduled`; a scheduled hearing must
+        be in the future. A past `hearing_at` is accepted only with another status, e.g. `held`.
+        Datetimes without an offset are read as Asia/Dhaka.
+
+        `cases.next_hearing_at` is updated by the PostgreSQL trigger `trg_hearing_next`, and
+        the client gets an in-app notification.
+
+        **Roles:** the case's lawyer (its client and team members receive `403`, anyone else `404`).
+      operationId: createCaseHearingV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-35
+      x-branch: feature/SYS-35-hearings
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/CaseHearingWrite'
+                - type: object
+                  required: [hearing_at]
+      responses:
+        '201':
+          description: Hearing added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseHearing'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/cases/{case_id}/hearings/{hearing_id}/:
+    patch:
+      tags: [Cases]
+      summary: Edit a hearing (date, details, status, outcome)
+      description: |
+        Partial update. Moving a hearing, or setting it back to `scheduled`, requires a future
+        date. `cases.next_hearing_at` is updated by the PostgreSQL trigger `trg_hearing_next`.
+        The client gets an in-app notification when `hearing_at` changes.
+
+        **Roles:** the case's lawyer (its client and team members receive `403`, anyone else `404`).
+      operationId: updateCaseHearingV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-35
+      x-branch: feature/SYS-35-hearings
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/HearingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseHearingWrite'
+      responses:
+        '200':
+          description: Updated hearing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseHearing'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -6159,16 +6245,26 @@ components:
           format: date-time
         bench:
           type: string
+          maxLength: 255
+          nullable: true
         courtroom:
           type: string
+          maxLength: 255
+          nullable: true
         cause_list_item:
           type: integer
+          minimum: 1
+          nullable: true
         purpose:
           type: string
+          maxLength: 2000
+          nullable: true
         status:
           $ref: '#/components/schemas/HearingStatus'
         outcome:
           type: string
+          maxLength: 5000
+          nullable: true
       example:
         hearing_at: '2026-12-03T10:30:00+06:00'
         courtroom: Courtroom 7

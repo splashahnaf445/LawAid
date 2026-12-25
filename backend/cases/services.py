@@ -2,9 +2,10 @@
 Access-control and server-set-field helpers for the cases app (SYS-91).
 
 Provides the shared scoping logic used by the read endpoints now and by
-SYS-34..37 write endpoints later:
+SYS-34..37 write endpoints:
 - cases_queryset_for_user(user)
 - user_can_see_internal_updates(user, case)
+- create_hearing(case, data) / update_hearing(hearing, data) / emit_hearing_event(...)
 - add_case_update(case, user, message, is_client_visible=True)
 - verify_case_document(document, user, review_note=None)
 """
@@ -20,9 +21,11 @@ from rest_framework.exceptions import PermissionDenied
 from accounts.models import UserRole
 from appointments.models import Appointment
 from lawyers.models import LawyerProfile, VerificationStatus
+from notifications.services import create_notification
 from .models import (
     Case,
     CaseDocument,
+    CaseHearing,
     CaseStatus,
     CaseUpdate,
     DocumentRequest,
@@ -147,6 +150,55 @@ def user_can_see_internal_updates(user, case: Case) -> bool:
     if case.client_id == user.id:
         return False
     return case.team_members.filter(user_id=user.id).exists()
+
+
+HEARING_EVENT_TITLES = {
+    'hearing_added': 'New hearing added',
+    'hearing_date_changed': 'Hearing date changed',
+}
+
+
+def emit_hearing_event(event: str, hearing: CaseHearing):
+    """Notify the case's client (in-app) that a hearing was added or its date changed (SYS-35)."""
+    case = hearing.case
+    when = timezone.localtime(hearing.hearing_at)
+    parts = [
+        f"{case.case_no}: {hearing.purpose or 'Court hearing'}",
+        f"{when:%d %b %Y, %I:%M %p} (BST)",
+        hearing.courtroom,
+        f"Status: {hearing.get_status_display()}",
+    ]
+    return create_notification(
+        user=case.client.user,
+        kind=event,
+        title=f'{HEARING_EVENT_TITLES[event]} - {case.case_no}',
+        body='. '.join(part for part in parts if part),
+        entity_type='hearing',
+        entity_id=hearing.id,
+    )
+
+
+def create_hearing(case: Case, data: dict) -> CaseHearing:
+    """
+    Add a hearing. cases.next_hearing_at is maintained by trg_hearing_next, never here.
+
+    Call inside a transaction that holds the case row lock (see views._lock_case_for_hearing_write).
+    """
+    hearing = CaseHearing.objects.create(case=case, **data)
+    emit_hearing_event('hearing_added', hearing)
+    return hearing
+
+
+def update_hearing(hearing: CaseHearing, data: dict) -> CaseHearing:
+    """Apply validated changes to a hearing and notify the client if its date moved."""
+    date_changed = 'hearing_at' in data and data['hearing_at'] != hearing.hearing_at
+    if data:
+        for field, value in data.items():
+            setattr(hearing, field, value)
+        hearing.save(update_fields=list(data))
+    if date_changed:
+        emit_hearing_event('hearing_date_changed', hearing)
+    return hearing
 
 
 def add_case_update(case: Case, user, *, message: str, is_client_visible: bool = True) -> CaseUpdate:

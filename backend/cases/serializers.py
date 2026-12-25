@@ -6,6 +6,7 @@ All read serializers match docs/api/openapi.yaml and expose only safe metadata
 Server-controlled fields (author_id, uploaded_by, verified_by, verified_at,
 lawyer_id, next_hearing_at, timestamps) are strictly read-only.
 """
+from django.utils import timezone
 from rest_framework import serializers
 
 from accounts.models import ClientProfile
@@ -20,6 +21,7 @@ from .models import (
     DocumentRequest,
     DocumentRequestItem,
     DocumentStatus,
+    HearingStatus,
 )
 
 
@@ -194,6 +196,42 @@ class CaseHearingSerializer(serializers.ModelSerializer):
             'created_at',
         ]
         read_only_fields = fields
+
+
+class CaseHearingWriteSerializer(serializers.Serializer):
+    """
+    Validate POST (create) and PATCH (partial) of a hearing (SYS-35).
+
+    Datetimes without an offset are read as Asia/Dhaka (settings.TIME_ZONE).
+    case_id is always taken from the URL.
+    """
+    hearing_at = serializers.DateTimeField()
+    bench = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
+    courtroom = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
+    cause_list_item = serializers.IntegerField(required=False, allow_null=True, min_value=1, max_value=2147483647)
+    purpose = serializers.CharField(max_length=2000, required=False, allow_null=True, allow_blank=True)
+    status = serializers.ChoiceField(choices=HearingStatus.choices, required=False)
+    outcome = serializers.CharField(max_length=5000, required=False, allow_null=True, allow_blank=True)
+
+    def validate(self, attrs):
+        for field in ('bench', 'courtroom', 'purpose', 'outcome'):
+            if attrs.get(field) == '':
+                attrs[field] = None
+
+        hearing = self.instance
+        old_status = hearing.status if hearing else None
+        old_at = hearing.hearing_at if hearing else None
+        new_status = attrs.get('status', old_status or HearingStatus.SCHEDULED)
+        new_at = attrs.get('hearing_at', old_at)
+
+        # Only a new or changed schedule must be in the future: the notes of a
+        # hearing whose date has just passed can still be edited.
+        schedule_changed = new_status != old_status or new_at != old_at
+        if new_status == HearingStatus.SCHEDULED and schedule_changed and new_at <= timezone.now():
+            raise serializers.ValidationError({
+                'hearing_at': ['A scheduled hearing must be in the future.'],
+            })
+        return attrs
 
 
 class CaseTeamMemberSerializer(serializers.ModelSerializer):

@@ -428,11 +428,12 @@ class CasesAPITests(TestCase):
 
     def test_write_methods_return_405(self):
         self.api.force_authenticate(user=self.lawyer_user_1)
-        # POST /api/v1/cases/ and PATCH /api/v1/cases/<id>/ are implemented in SYS-34.
+        # POST /api/v1/cases/ and PATCH /api/v1/cases/<id>/ are implemented in SYS-34,
+        # POST /api/v1/cases/<id>/hearings/ in SYS-35.
         disallowed = {
             'list': ('put', 'patch', 'delete'),
             'detail': ('post', 'put', 'delete'),
-            'hearings': ('post', 'put', 'patch', 'delete'),
+            'hearings': ('put', 'patch', 'delete'),
             'documents': ('post', 'put', 'patch', 'delete'),
             'updates': ('post', 'put', 'patch', 'delete'),
         }

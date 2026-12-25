@@ -478,3 +478,45 @@
 .lc-table tr:last-child td {
   border-bottom: none;
 }
+
+/* Hearings section (SYS-35) */
+.lc-section-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 14px;
+}
+
+.lc-form-title {
+  margin: 0 0 16px;
+  font-size: 17px;
+  color: var(--tx);
+}
+
+.lc-form-note {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.lc-btn-small {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.lc-textarea--short {
+  min-height: 72px;
+}
+
+.lc-input[type="datetime-local"] {
+  color-scheme: dark;
+}
+
+.lc-timeline-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--mut);
+}

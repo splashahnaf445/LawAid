@@ -8,6 +8,7 @@ import {
   Gavel,
   MessageSquareText,
   Pencil,
+  Plus,
   Scale,
   User,
 } from "lucide-react";
@@ -17,15 +18,19 @@ import {
   HEARING_STATUS_LABELS,
   URGENCY_LABELS,
   URGENCY_OPTIONS,
+  createHearing,
   formatDhakaDate,
   formatDhakaDateTime,
   formatFileSize,
+  fromDhakaInputValue,
   getCase,
   getCaseDocuments,
   getCaseHearings,
   getCaseUpdates,
   listReferenceCourts,
+  toDhakaInputValue,
   updateCase,
+  updateHearing,
 } from "../../api/cases";
 import { useAuth } from "../../auth/AuthContext";
 import "./lawyerCases.css";
@@ -41,6 +46,151 @@ function firstFieldError(errObj, key) {
   if (Array.isArray(val) && val.length) return String(val[0]);
   if (typeof val === "string") return val;
   return "";
+}
+
+const HEARING_TEXT_FIELDS = ["courtroom", "bench", "purpose", "outcome"];
+
+/** Add form when `hearing` is null, otherwise edit form. All times are Asia/Dhaka. */
+function HearingForm({ caseId, hearing, onSaved, onCancel }) {
+  const initial = {
+    hearing_at: toDhakaInputValue(hearing?.hearing_at),
+    status: hearing?.status || "scheduled",
+    courtroom: hearing?.courtroom || "",
+    bench: hearing?.bench || "",
+    cause_list_item: hearing?.cause_list_item != null ? String(hearing.cause_list_item) : "",
+    purpose: hearing?.purpose || "",
+    outcome: hearing?.outcome || "",
+  };
+  const [form, setForm] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const prefix = hearing ? `hearing-${hearing.id}` : "hearing-new";
+
+  const setField = (key, value) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    setFieldErrors({});
+
+    const payload = {
+      hearing_at: fromDhakaInputValue(form.hearing_at),
+      status: form.status,
+      cause_list_item: form.cause_list_item === "" ? null : Number(form.cause_list_item),
+    };
+    HEARING_TEXT_FIELDS.forEach((key) => {
+      payload[key] = form[key].trim() || null;
+    });
+    // The input has no seconds, so an untouched date must not be sent back as a change.
+    if (hearing && form.hearing_at === initial.hearing_at) delete payload.hearing_at;
+
+    try {
+      if (hearing) await updateHearing(caseId, hearing.id, payload);
+      else await createHearing(caseId, payload);
+    } catch (err) {
+      const data = err.response?.data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        setFieldErrors(data);
+        setError(data.detail ? String(data.detail) : "Please review the highlighted fields.");
+      } else {
+        setError("Could not save the hearing. Please try again.");
+      }
+      setSaving(false);
+      return;
+    }
+    await onSaved(hearing ? "Hearing updated." : "Hearing added.");
+  };
+
+  const fieldError = (key) => {
+    const message = firstFieldError(fieldErrors, key);
+    return message ? <span className="lc-field-error">{message}</span> : null;
+  };
+
+  const textInput = (key, label, props = {}) => (
+    <div className="lc-field">
+      <label className="lc-label" htmlFor={`${prefix}-${key}`}>{label}</label>
+      <input
+        id={`${prefix}-${key}`}
+        type="text"
+        className="lc-input"
+        value={form[key]}
+        onChange={(e) => setField(key, e.target.value)}
+        {...props}
+      />
+      {fieldError(key)}
+    </div>
+  );
+
+  return (
+    <form onSubmit={handleSubmit} aria-label={hearing ? "Edit hearing" : "Add hearing"}>
+      {error && (
+        <div role="alert" className="lc-alert">
+          <span>{error}</span>
+        </div>
+      )}
+      <div className="lc-form-grid">
+        {textInput("hearing_at", "Date and time (Bangladesh time) *", {
+          type: "datetime-local",
+          required: true,
+        })}
+        <div className="lc-field">
+          <label className="lc-label" htmlFor={`${prefix}-status`}>Status</label>
+          <select
+            id={`${prefix}-status`}
+            className="lc-select"
+            value={form.status}
+            onChange={(e) => setField("status", e.target.value)}
+          >
+            {Object.entries(HEARING_STATUS_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {fieldError("status")}
+        </div>
+        {textInput("courtroom", "Courtroom", { placeholder: "e.g. Courtroom 7" })}
+        {textInput("bench", "Bench", { placeholder: "e.g. Bench 07" })}
+        {textInput("cause_list_item", "Cause list item", { type: "number", min: 1, step: 1 })}
+        <div className="lc-field lc-field--full">
+          <label className="lc-label" htmlFor={`${prefix}-purpose`}>Purpose / notes</label>
+          <textarea
+            id={`${prefix}-purpose`}
+            className="lc-textarea lc-textarea--short"
+            value={form.purpose}
+            onChange={(e) => setField("purpose", e.target.value)}
+          />
+          {fieldError("purpose")}
+        </div>
+        {(form.status !== "scheduled" || form.outcome) && (
+          <div className="lc-field lc-field--full">
+            <label className="lc-label" htmlFor={`${prefix}-outcome`}>Outcome</label>
+            <textarea
+              id={`${prefix}-outcome`}
+              className="lc-textarea lc-textarea--short"
+              value={form.outcome}
+              onChange={(e) => setField("outcome", e.target.value)}
+            />
+            {fieldError("outcome")}
+          </div>
+        )}
+      </div>
+      <p className="lc-form-note">Your client can see all of these details.</p>
+      <div className="lc-actions">
+        <button type="button" className="lc-btn" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+        <button type="submit" className="lc-btn lc-btn-primary" disabled={saving}>
+          {saving ? "Saving..." : hearing ? "Save hearing" : "Add hearing"}
+        </button>
+      </div>
+    </form>
+  );
 }
 
 export default function LawyerCaseDetail() {
@@ -60,6 +210,8 @@ export default function LawyerCaseDetail() {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
+  // null, "new", or the id of the hearing being edited
+  const [hearingForm, setHearingForm] = useState(null);
   const [form, setForm] = useState({
     title: "",
     category: "",
@@ -142,6 +294,25 @@ export default function LawyerCaseDetail() {
     }
   };
 
+  const openHearingForm = (target) => {
+    setError("");
+    setSuccess("");
+    setHearingForm(target);
+  };
+
+  // Reload the case too: PostgreSQL recalculates next_hearing_at on every hearing change.
+  const handleHearingSaved = async (message) => {
+    try {
+      const [detail, h] = await Promise.all([getCase(id), getCaseHearings(id)]);
+      setCaseData(detail);
+      setHearings(h);
+      setSuccess(message);
+    } catch {
+      setError(`${message} The page could not be refreshed, so please reload it.`);
+    }
+    setHearingForm(null);
+  };
+
   if (loading) {
     return (
       <main className="lc-page">
@@ -171,6 +342,8 @@ export default function LawyerCaseDetail() {
   }
 
   const now = Date.now();
+  // Lawyers who are only team members can view the case but not edit it.
+  const canEdit = Boolean(caseData) && user?.id === caseData.lawyer_id;
   const counts = {
     hearings: hearings.length,
     documents: documents.length,
@@ -211,8 +384,7 @@ export default function LawyerCaseDetail() {
                 <span className={`lc-badge lc-badge--${caseData.status}`}>
                   {CASE_STATUS_LABELS[caseData.status] || caseData.status}
                 </span>
-                {/* Lawyers who are only team members can view the case but not edit it. */}
-                {!editing && user?.id === caseData.lawyer_id && (
+                {!editing && canEdit && (
                   <button
                     type="button"
                     className="lc-btn"
@@ -398,6 +570,28 @@ export default function LawyerCaseDetail() {
 
           {tab === "hearings" && (
             <section role="tabpanel" aria-label="Hearings">
+              {canEdit && hearingForm !== "new" && (
+                <div className="lc-section-actions">
+                  <button
+                    type="button"
+                    className="lc-btn lc-btn-primary"
+                    onClick={() => openHearingForm("new")}
+                  >
+                    <Plus size={16} /> Add hearing
+                  </button>
+                </div>
+              )}
+              {canEdit && hearingForm === "new" && (
+                <div className="lc-panel">
+                  <h3 className="lc-form-title">Add hearing</h3>
+                  <HearingForm
+                    caseId={id}
+                    hearing={null}
+                    onSaved={handleHearingSaved}
+                    onCancel={() => setHearingForm(null)}
+                  />
+                </div>
+              )}
               {hearings.length === 0 ? (
                 <div className="lc-state">
                   <Gavel size={28} color="#8fa1c2" />
@@ -407,6 +601,19 @@ export default function LawyerCaseDetail() {
               ) : (
                 <div className="lc-timeline">
                   {hearings.map((h) => {
+                    if (canEdit && hearingForm === h.id) {
+                      return (
+                        <article key={h.id} className="lc-timeline-item">
+                          <h3 className="lc-form-title">Edit hearing</h3>
+                          <HearingForm
+                            caseId={id}
+                            hearing={h}
+                            onSaved={handleHearingSaved}
+                            onCancel={() => setHearingForm(null)}
+                          />
+                        </article>
+                      );
+                    }
                     const upcoming =
                       h.status === "scheduled" && new Date(h.hearing_at).getTime() >= now;
                     return (
@@ -425,11 +632,29 @@ export default function LawyerCaseDetail() {
                             <span className={`lc-badge lc-badge--${h.status}`}>
                               {HEARING_STATUS_LABELS[h.status] || h.status}
                             </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                className="lc-btn lc-btn-small"
+                                onClick={() => openHearingForm(h.id)}
+                              >
+                                <Pencil size={13} /> Edit
+                              </button>
+                            )}
                           </div>
                         </div>
                         <p style={{ margin: "8px 0 0", color: "#cbd5e1", fontSize: 14 }}>
                           {h.purpose || "Court hearing"}
                         </p>
+                        {(h.courtroom || h.bench || h.cause_list_item != null) && (
+                          <div className="lc-timeline-sub">
+                            {h.courtroom && <span>Courtroom: {h.courtroom}</span>}
+                            {h.bench && <span>Bench: {h.bench}</span>}
+                            {h.cause_list_item != null && (
+                              <span>Cause list item: #{h.cause_list_item}</span>
+                            )}
+                          </div>
+                        )}
                         {h.outcome && (
                           <p style={{ margin: "8px 0 0", color: "#93c5fd", fontSize: 13 }}>
                             <strong>Outcome:</strong> {h.outcome}
