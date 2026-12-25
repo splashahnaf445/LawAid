@@ -1,30 +1,34 @@
 """
-Client-lawyer messaging views (SYS-85). The pages poll these endpoints; real-time
-delivery is SYS-32.
+Client-lawyer messaging views (SYS-85, attachments SYS-32). New messages are also pushed
+over the WebSocket in consumers.py; the pages poll these endpoints when it is down.
 
   GET  /api/v1/conversations/                - my conversations, newest first
   GET  /api/v1/conversations/<pk>/messages/  - messages, oldest first; ?after= for new ones only
-  POST /api/v1/conversations/<pk>/messages/  - send a text message
+  POST /api/v1/conversations/<pk>/messages/  - send a text and/or a file (multipart)
+  GET  /api/v1/conversations/<pk>/messages/<message_id>/attachment/ - download the file
 """
 import uuid
 
-from django.db import connection, transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.utils.http import content_disposition_header
 from rest_framework import permissions, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import attachment_storage
 from .messaging_serializers import (
+    AttachmentMessageCreateSerializer,
     ConversationSerializer,
     MessageCreateSerializer,
     MessageSerializer,
 )
-from .messaging_services import conversations_for, open_missing_conversations
+from .messaging_services import conversations_for, create_message, open_missing_conversations
 from .models import Message
 
 
@@ -111,22 +115,48 @@ class ConversationMessagesView(APIView):
         return Response(MessageSerializer(messages, many=True).data, status=status.HTTP_200_OK)
 
     def post(self, request, pk, *args, **kwargs):
-        with transaction.atomic():
-            # Sends in one conversation are serialized, so sent_at order equals commit order
-            # and a client polling with ?after= can never skip a message.
-            conversation = get_object_or_404(
-                conversations_for(request.user).select_for_update(), pk=pk
-            )
-            serializer = MessageCreateSerializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
+        get_object_or_404(conversations_for(request.user), pk=pk)
+        upload = request.FILES.get('file')
+        serializer_class = MessageCreateSerializer if upload is None else AttachmentMessageCreateSerializer
+        serializer = serializer_class(data=request.data)
+        serializer.is_valid(raise_exception=True)
 
-            message = Message.objects.create(
-                conversation=conversation,
-                sender=request.user,
-                body=serializer.validated_data['body'],
-            )
-            if connection.vendor != 'postgresql':  # trg_message_touch does this on PostgreSQL
-                conversation.last_message_at = message.sent_at
-                conversation.save(update_fields=['last_message_at'])
-
+        message = create_message(
+            request.user,
+            pk,
+            body=serializer.validated_data.get('body'),
+            upload=serializer.validated_data.get('file'),
+        )
         return Response(MessageSerializer(message).data, status=status.HTTP_201_CREATED)
+
+
+class MessageAttachmentView(APIView):
+    """GET /api/v1/conversations/<pk>/messages/<message_id>/attachment/ (participants only)"""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk, message_id, *args, **kwargs):
+        conversation = get_object_or_404(conversations_for(request.user), pk=pk)
+        message = get_object_or_404(
+            Message, pk=message_id, conversation_id=conversation.id, attachment_url__isnull=False
+        )
+        try:
+            content = attachment_storage.read(message)
+        except FileNotFoundError:
+            return Response(
+                {'detail': 'The attached file is not on the server.'}, status=status.HTTP_404_NOT_FOUND
+            )
+        except ValueError:  # wrong DOCUMENT_ENCRYPTION_KEY or a damaged file
+            return Response(
+                {'detail': 'The attached file could not be decrypted.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        extension = attachment_storage.extension_of(message.attachment_name)
+        response = HttpResponse(
+            content,
+            content_type=attachment_storage.MIME_TYPES.get(extension, 'application/octet-stream'),
+        )
+        response['Content-Disposition'] = content_disposition_header(True, message.attachment_name)
+        response['Cache-Control'] = 'no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response

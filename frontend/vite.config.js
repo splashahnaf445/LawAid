@@ -13,6 +13,11 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      // Chat WebSocket (SYS-32)
+      '/ws': {
+        target: 'http://127.0.0.1:8000',
+        ws: true,
+      },
     },
   },
 })

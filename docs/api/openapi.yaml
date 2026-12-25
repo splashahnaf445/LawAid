@@ -48,7 +48,7 @@ tags:
   - name: SOS
     description: 24/7 emergency lawyer finder (planned).
   - name: Chat
-    description: Client-lawyer conversations and messages (planned).
+    description: Client-lawyer conversations, messages, attachments and the live WebSocket (FR-14).
   - name: Cases
     description: Case management, hearings, timeline and case documents (planned).
   - name: Payments
@@ -2206,8 +2206,9 @@ paths:
 
         There is one conversation per client-lawyer pair. It is created automatically the
         first time either person calls this endpoint after an appointment between them was
-        confirmed, and stays available afterwards. The pages poll about every 4 seconds;
-        real-time delivery is planned separately (SYS-32).
+        confirmed, and stays available afterwards. New messages are pushed over
+        `/ws/conversations/{conversation_id}/`; the pages poll about every 4 seconds when
+        that socket is not available.
 
         **Roles:** client, lawyer (own conversations only; anyone else gets an empty list).
       operationId: listConversations
@@ -2234,7 +2235,8 @@ paths:
       tags: [Chat]
       summary: Messages in a conversation
       description: |
-        Oldest first, not paginated. Pass `after` to fetch only newer messages when polling.
+        Oldest first, not paginated. Pass `after` to fetch only newer messages when
+        polling, or to catch up after the WebSocket reconnected.
         Messages from the other person that are returned are marked as read (`read_at`).
 
         **Roles:** the conversation's client or lawyer (anyone else receives 404).
@@ -2274,8 +2276,11 @@ paths:
       tags: [Chat]
       summary: Send a message
       description: |
-        Sends a text message. The sender is always the logged-in user; any other field in
-        the body is ignored. Attachments are not supported yet.
+        Sends a text message (JSON), or a file with optional text (multipart). The sender is
+        always the logged-in user; any other field in the body is ignored. The message is
+        saved first and then pushed to the open WebSockets of the conversation.
+
+        Files are stored encrypted. Both the extension and the real content are checked.
 
         **Roles:** the conversation's client or lawyer (anyone else receives 404).
       operationId: sendMessage
@@ -2293,6 +2298,9 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/MessageCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MessageAttachmentCreate'
       responses:
         '201':
           description: Message stored.
@@ -2306,6 +2314,100 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /api/v1/conversations/{conversation_id}/messages/{message_id}/attachment/:
+    get:
+      tags: [Chat]
+      summary: Download a message attachment
+      description: |
+        The decrypted file. There is no public URL for it.
+
+        **Roles:** the conversation's client or lawyer (anyone else receives 404). Also 404
+        if the message has no attachment or its file is not on the server.
+      operationId: downloadMessageAttachment
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-32
+      x-branch: feature/SYS-32-realtime-chat
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: message_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The file, with its own content type (PDF, JPEG, PNG or DOCX).
+          headers:
+            Content-Disposition:
+              description: Always `attachment`, with the original file name.
+              schema:
+                type: string
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          description: The stored file could not be decrypted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+
+  /ws/conversations/{conversation_id}/:
+    get:
+      tags: [Chat]
+      summary: Live messages (WebSocket)
+      description: |
+        A WebSocket (`ws://` or `wss://`), not a normal HTTP request. All frames are JSON text.
+
+        1. The client connects and sends `{"type": "auth", "token": "<access token>"}` as its
+           first message, within 10 seconds. The token is not put in the URL, because URLs
+           are written to server logs. Until it is accepted the socket receives nothing.
+        2. The server answers `{"type": "ready"}`. From now on every saved message of the
+           conversation, including the caller's own, arrives as
+           `{"type": "message", "message": <Message>}`.
+        3. No history is sent. After every `ready` the client calls
+           `GET /api/v1/conversations/{conversation_id}/messages/?after=<last id>`, so a
+           reconnect loses nothing.
+        4. Optional: `{"type": "message", "body": "..."}` sends a text message, like the REST
+           POST. If it is not valid the server answers `{"type": "error", "errors": {...}}`.
+
+        Close codes:
+        - `4401`: token missing, invalid or expired, or the account is not active. The server
+          also closes an open socket when its token expires; refresh and reconnect.
+        - `4403`: the caller is not a participant, or the conversation does not exist.
+
+        **Roles:** the conversation's client or lawyer.
+      operationId: conversationSocket
+      security: []
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-32
+      x-branch: feature/SYS-32-realtime-chat
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '101':
+          description: Switching to the WebSocket protocol.
 
   /api/conversations/:
     post:
@@ -5934,7 +6036,8 @@ components:
         attachment_url:
           type: string
           nullable: true
-          description: Short-lived link to the attachment.
+          description: |
+            Path of the download endpoint (needs the access token), or null without attachment.
         attachment_name:
           type: string
           nullable: true
@@ -5966,6 +6069,18 @@ components:
           description: Leading and trailing spaces are removed; a blank message is rejected.
       example:
         body: Thank you. I will bring it on Thursday.
+    MessageAttachmentCreate:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+          description: PDF, JPG, JPEG, PNG or DOCX, at most 10 MB.
+        body:
+          type: string
+          maxLength: 4000
+          description: Optional text sent together with the file.
     Case:
       type: object
       properties:
