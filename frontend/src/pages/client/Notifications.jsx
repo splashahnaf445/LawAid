@@ -23,18 +23,31 @@ export default function Notifications() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [nextPage, setNextPage] = useState(null);
 
   const load = useCallback(async () => {
     setError("");
     try {
       const data = await getNotifications();
-      setItems(Array.isArray(data) ? data : (data.results || []));
+      setItems(data.results);
+      setNextPage(data.next ? 2 : null);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not load notifications. Please try again.");
     } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadMore = async () => {
+    setBusy("more");
+    try {
+      const data = await getNotifications({ page: nextPage });
+      // new arrivals shift pages, so skip rows already shown
+      setItems((current) => [...current, ...data.results.filter((n) => !current.some((c) => c.id === n.id))]);
+      setNextPage(data.next ? nextPage + 1 : null);
+    } catch { setError("Could not load more notifications."); }
+    finally { setBusy(""); }
+  };
 
   const visible = useMemo(() => items.filter((item) => {
     if (filter === "unread") return !item.is_read && !item.read_at && item.status !== "read";
@@ -88,6 +101,7 @@ export default function Notifications() {
         </article>;
       })}
     </div>}
+    {!loading && nextPage && <button onClick={loadMore} disabled={busy !== ""} style={{ ...buttonStyle, marginTop: 16 }}>{busy === "more" ? "Loading…" : "Load more"}</button>}
   </main>;
 }
 
