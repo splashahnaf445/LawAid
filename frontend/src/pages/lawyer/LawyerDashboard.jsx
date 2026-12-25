@@ -33,6 +33,12 @@ export default function LawyerDashboard() {
             Open new cases for your clients, edit case details, and track hearings.
           </small>
         </Link>
+        <Link className="portal-card" to="/lawyer/messages">
+          <div>Messages</div>
+          <small style={{ display: 'block', fontWeight: 400, marginTop: 6 }}>
+            Chat with the clients of your confirmed appointments.
+          </small>
+        </Link>
       </div>
     </main>
   );
