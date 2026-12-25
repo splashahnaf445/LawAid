@@ -347,7 +347,7 @@ export default function CaseDetail() {
             <div className="case-timeline">
               {updates.map((upd) => (
                 <article key={upd.id} className="case-update-card">
-                  <p>{upd.message}</p>
+                  <p style={{ whiteSpace: "pre-line" }}>{upd.message}</p>
                   <small>{formatDhakaDateTime(upd.created_at)} (BST)</small>
                 </article>
               ))}

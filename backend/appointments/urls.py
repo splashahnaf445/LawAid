@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .messaging_views import ConversationListView, ConversationMessagesView
 from .views import (
     AcceptAppointmentView,
     AcceptRescheduleView,
@@ -26,4 +27,6 @@ urlpatterns = [
     path('lawyers/me/slots/weekly/', LawyerMyWeeklySlotsView.as_view(), name='lawyer-my-slots-weekly'),
     path('lawyers/me/slots/<uuid:slot_id>/', LawyerMySlotDetailView.as_view(), name='lawyer-my-slot-detail'),
     path('lawyers/<uuid:lawyer_id>/slots/', LawyerOpenSlotsView.as_view(), name='lawyer-open-slots'),
+    path('conversations/', ConversationListView.as_view(), name='conversation-list'),
+    path('conversations/<uuid:pk>/messages/', ConversationMessagesView.as_view(), name='conversation-messages'),
 ]
