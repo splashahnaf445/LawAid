@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Search,
   MapPin,
@@ -10,12 +11,16 @@ import {
   Scale
 } from 'lucide-react';
 import VerifiedBadge from '../components/VerifiedBadge';
+import { useAuth } from '../auth/AuthContext';
 import { searchLawyers, getLawyerDetail } from '../api/lawyers';
+import { BookingFormModal } from './client/appointments';
 
 const getLawyerId = (lawyer) =>
   lawyer.id ?? lawyer.lawyer_id ?? lawyer.user_id ?? lawyer.user?.id;
 
 export default function Lawyers({ onNavigate }) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
   const [lawyers, setLawyers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -25,9 +30,10 @@ export default function Lawyers({ onNavigate }) {
   const [selectedDistrict, setSelectedDistrict] = useState('');
   const [selectedCourt, setSelectedCourt] = useState('');
 
-  // Selected lawyer detail modal
+  // Selected lawyer detail modal & booking modal
   const [selectedLawyer, setSelectedLawyer] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [bookingLawyer, setBookingLawyer] = useState(null);
 
   const fetchLawyers = async (
     filters = { q: searchQuery, district: selectedDistrict, court: selectedCourt }
@@ -350,13 +356,40 @@ export default function Lawyers({ onNavigate }) {
                 >
                   Close
                 </button>
-                {/* Enable once a booking API is connected */}
-                <button type="button" className="btn btn-primary" disabled>
-                  Consultation booking coming soon
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    if (!user) {
+                      navigate('/login');
+                      return;
+                    }
+                    if (user.role !== 'client') {
+                      alert('Only client accounts can book consultations.');
+                      return;
+                    }
+                    const target = selectedLawyer;
+                    setSelectedLawyer(null);
+                    setBookingLawyer(target);
+                  }}
+                >
+                  Book Consultation
                 </button>
               </div>
             </div>
           </div>
+        )}
+
+        {/* Booking Form Modal (opened from a verified lawyer profile) */}
+        {bookingLawyer && (
+          <BookingFormModal
+            lawyer={bookingLawyer}
+            onClose={() => setBookingLawyer(null)}
+            onBooked={() => {
+              setBookingLawyer(null);
+              navigate('/client/appointments');
+            }}
+          />
         )}
       </div>
     </div>

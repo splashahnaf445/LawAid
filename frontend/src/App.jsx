@@ -26,9 +26,10 @@ import RegisterClient from './pages/RegisterClient.jsx'
 import RegisterLawyer from './pages/RegisterLawyer.jsx'
 import RoleSelect from './pages/RoleSelect.jsx'
 import ClientDashboard from './pages/client/ClientDashboard'
+import AppointmentsPage from './pages/client/appointments'
 
 // Saker: client portal pages that belong to later tasks
-const CLIENT_PAGES = ['find-lawyers', 'appointments', 'messages', 'my-cases', 'ai-assistant', 'payments', 'notifications']
+const CLIENT_PAGES = ['find-lawyers', 'messages', 'my-cases', 'ai-assistant', 'payments', 'notifications']
 
 // Ahnaf's tab names -> routes
 const TAB_PATHS = {
@@ -100,6 +101,7 @@ function AppRoutes() {
       <Route element={<ProtectedRoute roles={['client']} />}>
         <Route element={<ClientLayout />}>
           <Route path="/client/dashboard" element={<ClientDashboard />} />
+          <Route path="/client/appointments" element={<AppointmentsPage />} />
           {CLIENT_PAGES.map((p) => <Route key={p} path={`/client/${p}`} element={<ComingSoon title={p} />} />)}
         </Route>
       </Route>

@@ -1,0 +1,738 @@
+/* Styles for /client/appointments and BookingFormModal (uses base.css design tokens). */
+
+.appts-page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+  min-height: 70vh;
+}
+
+.appts-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.appts-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 6px;
+}
+
+.appts-header h1 {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.appts-subtitle {
+  margin: 6px 0 0;
+  color: var(--mut);
+  font-size: 14px;
+  max-width: 600px;
+}
+
+.appts-header-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.appts-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--amb2);
+  background: var(--amb2);
+  color: #fff;
+  transition: filter 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.appts-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.appts-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.appts-btn.ghost {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--tx);
+}
+
+.appts-btn.ghost:hover:not(:disabled) {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.appts-btn.danger {
+  background: transparent;
+  border-color: rgba(248, 113, 113, 0.45);
+  color: var(--r);
+}
+
+.appts-btn.danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: var(--r);
+}
+
+.appts-btn.sm {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+/* Mock preview banner */
+.appts-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.1);
+  color: var(--tx);
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+
+.appts-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.appts-banner-left svg {
+  color: var(--amber);
+  flex-shrink: 0;
+}
+
+.appts-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.appts-alert.error {
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.appts-alert.success {
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+}
+
+/* Summary stats */
+.appts-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.appts-stat-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+
+.appts-stat-label {
+  font-size: 12px;
+  color: var(--mut);
+  font-weight: 600;
+}
+
+.appts-stat-value {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--tx);
+  line-height: 1;
+}
+
+.appts-stat-value.amber { color: var(--amber); }
+.appts-stat-value.ok { color: var(--ok); }
+
+/* Tabs & filter row */
+.appts-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+  margin-bottom: 20px;
+}
+
+.appts-tabs {
+  display: inline-flex;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px;
+  gap: 4px;
+}
+
+.appts-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--mut);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.appts-tab.active {
+  background: var(--card);
+  color: var(--tx);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.appts-tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--amber);
+}
+
+.appts-filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.appts-filter-chip {
+  padding: 5px 12px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--mut);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.appts-filter-chip.active,
+.appts-filter-chip:hover {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+/* Status badges */
+.appts-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.appts-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.appts-badge.pending {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.appts-badge.confirmed {
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.appts-badge.completed {
+  color: #60a5fa;
+  background: rgba(96, 165, 250, 0.14);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.appts-badge.declined,
+.appts-badge.cancelled,
+.appts-badge.disputed {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.13);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+/* Appointment list & card */
+.appts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.appts-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px;
+  transition: border-color 0.15s ease;
+}
+
+.appts-card:hover {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.appts-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.appts-lawyer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.appts-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--amb2), var(--amber));
+  color: #0a1a33;
+  font-weight: 800;
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.appts-lawyer-name {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--tx);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.appts-lawyer-sub {
+  font-size: 13px;
+  color: var(--mut);
+  margin-top: 2px;
+}
+
+.appts-status-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.appts-status-hint {
+  font-size: 11px;
+  color: var(--mut);
+}
+
+.appts-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+}
+
+.appts-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+
+.appts-meta-label {
+  font-size: 11px;
+  color: var(--mut);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.appts-meta-value {
+  font-weight: 600;
+  color: var(--tx);
+}
+
+.appts-summary {
+  margin-top: 14px;
+  font-size: 14px;
+  color: #cbd5e1;
+  line-height: 1.5;
+}
+
+.appts-summary strong {
+  color: var(--tx);
+  font-weight: 600;
+}
+
+.appts-cancel-reason {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(248, 113, 113, 0.08);
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  color: #fca5a5;
+  font-size: 13px;
+}
+
+.appts-card-footer {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.appts-card-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.appts-lock-hint {
+  font-size: 12px;
+  color: var(--mut);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Status history timeline */
+.appts-history {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.appts-history-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mut);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 10px;
+}
+
+.appts-history-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 12px;
+  border-bottom: 1px dashed rgba(35, 58, 94, 0.8);
+}
+
+.appts-history-item:last-child {
+  border-bottom: none;
+}
+
+/* Empty & loading */
+.appts-empty {
+  text-align: center;
+  padding: 56px 24px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.appts-empty h3 {
+  margin: 14px 0 6px;
+  font-size: 18px;
+}
+
+.appts-empty p {
+  color: var(--mut);
+  font-size: 14px;
+  max-width: 440px;
+  margin: 0 auto 18px;
+}
+
+/* Modal overlay (scoped so it works inside both dark portal & .lv wrapper) */
+.appts-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 13, 28, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 1000;
+}
+
+.appts-modal {
+  width: 100%;
+  max-width: 600px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 24px;
+  color: var(--tx);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.appts-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+
+.appts-modal-header h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.appts-modal-close {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--mut);
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.appts-modal-close:hover {
+  color: var(--tx);
+  border-color: var(--amber);
+}
+
+.appts-lawyer-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+
+.appts-field {
+  margin-bottom: 18px;
+}
+
+.appts-field-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--tx);
+  margin-bottom: 8px;
+}
+
+.appts-slot-group {
+  margin-bottom: 12px;
+}
+
+.appts-slot-date {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--amber);
+  margin-bottom: 6px;
+}
+
+.appts-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.appts-slot-btn {
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--tx);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+
+.appts-slot-btn:hover {
+  border-color: var(--amber);
+}
+
+.appts-slot-btn.selected {
+  border-color: var(--amber);
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--amber);
+}
+
+.appts-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.appts-mode-btn {
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--tx);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.appts-mode-btn strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+
+.appts-mode-btn span {
+  display: block;
+  font-size: 12px;
+  color: var(--mut);
+  margin-top: 3px;
+}
+
+.appts-mode-btn.selected {
+  border-color: var(--amber);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.appts-mode-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.appts-format-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.appts-format-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--tx);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.appts-format-btn.selected {
+  border-color: var(--amber);
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--amber);
+}
+
+.appts-format-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.appts-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+
+@media (max-width: 780px) {
+  .appts-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .appts-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .appts-mode-grid,
+  .appts-format-grid {
+    grid-template-columns: 1fr;
+  }
+}
