@@ -14,16 +14,18 @@ import RegisterClient from './pages/RegisterClient.jsx'
 import RegisterLawyer from './pages/RegisterLawyer.jsx'
 import RoleSelect from './pages/RoleSelect.jsx'
 import ClientDashboard from './pages/client/ClientDashboard'
+import Messages from './pages/client/Messages'
 import Notifications from './pages/client/Notifications'
 import LawyerAppointments from './pages/lawyer/LawyerAppointments'
 import LawyerAvailability from './pages/lawyer/LawyerAvailability'
 import LawyerDashboard from './pages/lawyer/LawyerDashboard'
+import LawyerMessages from './pages/lawyer/LawyerMessages'
 import AdminLayout from './components/AdminLayout'
 import AdminDashboard from './pages/admin/AdminDashboard'
 import ClientAccounts from './pages/admin/ClientAccounts'
 
 // Saker: client portal pages that belong to later tasks
-const CLIENT_PAGES = ['find-lawyers', 'appointments', 'messages', 'my-cases', 'ai-assistant', 'payments', 'notifications']
+const CLIENT_PAGES = ['find-lawyers', 'appointments', 'my-cases', 'ai-assistant', 'payments', 'notifications']
 
 // Ahnaf's tab names -> routes
 const TAB_PATHS = {
@@ -95,6 +97,7 @@ function AppRoutes() {
       <Route element={<ProtectedRoute roles={['client']} />}>
         <Route element={<ClientLayout />}>
           <Route path="/client/dashboard" element={<ClientDashboard />} />
+          <Route path="/client/messages" element={<Messages />} />
           {CLIENT_PAGES.map((p) => p === 'notifications' ? <Route key={p} path={`/client/${p}`} element={<Notifications />} /> : <Route key={p} path={`/client/${p}`} element={<ComingSoon title={p} />} />)}
         </Route>
       </Route>
@@ -102,6 +105,7 @@ function AppRoutes() {
         <Route path="/lawyer/dashboard" element={<LawyerDashboard />} />
         <Route path="/lawyer/appointments" element={<LawyerAppointments />} />
         <Route path="/lawyer/availability" element={<LawyerAvailability />} />
+        <Route path="/lawyer/messages" element={<LawyerMessages />} />
       </Route>
       <Route element={<ProtectedRoute roles={['admin']} />}>
         <Route element={<AdminLayout />}>
