@@ -63,3 +63,16 @@ class ClientNotificationAPITests(APITestCase):
         self.other_notification.refresh_from_db()
         self.assertIsNotNone(self.own_notification.read_at)
         self.assertIsNone(self.other_notification.read_at)
+
+    def test_inbox_hides_external_channels_and_future_reminders(self):
+        Notification.objects.create(user=self.client_user, channel="sms", kind="x", title="sms copy")
+        Notification.objects.create(user=self.client_user, kind="x", title="later",
+                                    scheduled_for=timezone.now() + timezone.timedelta(days=1))
+        self.client.force_authenticate(user=self.client_user)
+        items = self.client.get(reverse("notification-list")).data["results"]
+        self.assertEqual([i["id"] for i in items], [str(self.own_notification.id)])
+        self.assertEqual(self.client.get(reverse("notification-unread-count")).data["unread_count"], 1)
+
+    def test_anonymous_is_rejected(self):
+        response = self.client.get(reverse("notification-list"))
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)

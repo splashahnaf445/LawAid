@@ -4,7 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Notification, NotificationStatus
+from .models import Notification, NotificationChannel, NotificationStatus
 from .serializers import NotificationSerializer
 
 
@@ -14,13 +14,16 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = (IsAuthenticated,)
 
     def get_queryset(self):
-        return Notification.objects.filter(user=self.request.user).order_by("-created_at")
+        # Inbox = own, in-app, already due. SMS/push rows are delivery records, not inbox items.
+        return Notification.objects.filter(
+            user=self.request.user,
+            channel=NotificationChannel.IN_APP,
+            scheduled_for__lte=timezone.now(),
+        ).exclude(status=NotificationStatus.FAILED).order_by("-scheduled_for", "-created_at")
 
     @action(detail=False, methods=("get",), url_path="unread-count")
     def unread_count(self, request):
-        count = self.get_queryset().filter(read_at__isnull=True).exclude(
-            status=NotificationStatus.FAILED
-        ).count()
+        count = self.get_queryset().filter(read_at__isnull=True).count()
         return Response({"unread_count": count})
 
     @action(detail=True, methods=("post",), url_path="read")
@@ -34,7 +37,5 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=("post",), url_path="read-all")
     def mark_all_read(self, request):
-        updated = self.get_queryset().filter(read_at__isnull=True).exclude(
-            status=NotificationStatus.FAILED
-        ).update(read_at=timezone.now(), status=NotificationStatus.READ)
+        updated = self.get_queryset().filter(read_at__isnull=True).update(read_at=timezone.now(), status=NotificationStatus.READ)
         return Response({"updated": updated}, status=status.HTTP_200_OK)
