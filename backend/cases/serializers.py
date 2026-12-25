@@ -6,11 +6,13 @@ All read serializers match docs/api/openapi.yaml and expose only safe metadata
 Server-controlled fields (author_id, uploaded_by, verified_by, verified_at,
 lawyer_id, next_hearing_at, timestamps) are strictly read-only.
 """
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 
 from accounts.models import ClientProfile
 from lawyers.models import Court, PracticeArea
+from . import document_storage
 from .models import (
     Case,
     CaseDocument,
@@ -308,8 +310,10 @@ class CaseStatusChangeSerializer(serializers.Serializer):
 class CaseDocumentSerializer(serializers.ModelSerializer):
     """
     Read-only metadata serializer matching OpenAPI schema CaseDocument.
-    Private file_url is never exposed.
+    Private file_url is never exposed; file_name is only the original name.
     """
+    file_name = serializers.SerializerMethodField()
+    uploaded_by_name = serializers.CharField(source='uploaded_by.full_name', read_only=True)
     case_id = serializers.UUIDField(read_only=True, allow_null=True)
     uploaded_by = serializers.UUIDField(source='uploaded_by_id', read_only=True)
     verified_by = serializers.UUIDField(source='verified_by_id', read_only=True, allow_null=True)
@@ -320,7 +324,9 @@ class CaseDocumentSerializer(serializers.ModelSerializer):
             'id',
             'case_id',
             'uploaded_by',
+            'uploaded_by_name',
             'title',
+            'file_name',
             'category',
             'filed_by_party',
             'mime_type',
@@ -335,15 +341,50 @@ class CaseDocumentSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_file_name(self, obj):
+        return document_storage.original_filename(obj)
+
+
+class CaseDocumentUploadSerializer(serializers.Serializer):
+    """
+    Validate POST /api/v1/cases/<id>/documents/ (multipart, SYS-36).
+
+    uploaded_by, status, case and file metadata are always set by the server.
+    """
+    file = serializers.FileField(max_length=255)
+    title = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    category = serializers.CharField(max_length=100)
+    filed_by_party = serializers.CharField(max_length=255, required=False, allow_blank=True)
+
+    def validate_file(self, value):
+        limit = settings.CASE_DOCUMENT_MAX_MB
+        if value.size > limit * 1024 * 1024:
+            raise serializers.ValidationError(f'The file is too large. The maximum size is {limit} MB.')
+        mime_type = document_storage.detect_mime_type(value)
+        if mime_type is None:
+            raise serializers.ValidationError(
+                'Unsupported file. Upload a real PDF, JPG, PNG or DOCX file.'
+            )
+        value.detected_mime_type = mime_type
+        return value
+
 
 class CaseDocumentReviewSerializer(serializers.Serializer):
     """
-    Write serializer foundation for SYS-36 document verification/review.
+    Validate POST /api/v1/cases/<id>/documents/<doc_id>/verify/ (SYS-36).
 
     verified_by, verified_at, and uploaded_by are never accepted from clients.
     """
-    status = serializers.ChoiceField(choices=DocumentStatus.choices)
-    review_note = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    status = serializers.ChoiceField(choices=[
+        (DocumentStatus.VERIFIED.value, DocumentStatus.VERIFIED.label),
+        (DocumentStatus.REJECTED.value, DocumentStatus.REJECTED.label),
+    ])
+    note = serializers.CharField(max_length=2000, required=False, allow_blank=True, allow_null=True)
+
+    def validate_status(self, value):
+        if self.instance is not None and value == self.instance.status:
+            raise serializers.ValidationError(f'The document is already "{self.instance.get_status_display()}".')
+        return value
 
 
 class DocumentRequestItemSerializer(serializers.ModelSerializer):

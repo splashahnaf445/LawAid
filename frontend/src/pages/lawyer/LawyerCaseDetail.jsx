@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   Building2,
+  Check,
   CalendarClock,
   FileText,
   Gavel,
@@ -11,7 +12,9 @@ import {
   Plus,
   RefreshCw,
   Scale,
+  Upload,
   User,
+  X,
 } from "lucide-react";
 import {
   CASE_STATUS_LABELS,
@@ -32,11 +35,13 @@ import {
   getCaseHearings,
   getCaseUpdates,
   listReferenceCourts,
+  reviewCaseDocument,
   toDhakaInputValue,
   updateCase,
   updateHearing,
 } from "../../api/cases";
 import { useAuth } from "../../auth/AuthContext";
+import { DocumentDownloadButton, DocumentUploadForm } from "../client/CaseDetail";
 import "./lawyerCases.css";
 
 const TABS = [
@@ -306,6 +311,92 @@ function TimelineForm({ caseId, currentStatus, onSaved, onCancel }) {
   );
 }
 
+/** Verify / Reject buttons for a pending document; rejecting asks for an optional reason. */
+function DocumentReview({ caseId, doc, onReviewed, onError }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const review = async (status) => {
+    setBusy(true);
+    onError("");
+    try {
+      const updated = await reviewCaseDocument(caseId, doc.id, {
+        status,
+        note: status === "rejected" ? note.trim() : "",
+      });
+      onReviewed(updated);
+    } catch (err) {
+      const data = err.response?.data;
+      onError(
+        firstFieldError(data, "detail") ||
+          firstFieldError(data, "status") ||
+          firstFieldError(data, "note") ||
+          "Could not save the review. Please try again."
+      );
+      setBusy(false);
+    }
+  };
+
+  if (rejecting) {
+    return (
+      <div className="lc-reject">
+        <label className="lc-label" htmlFor={`reject-${doc.id}`}>
+          Reason (your client will see this)
+        </label>
+        <textarea
+          id={`reject-${doc.id}`}
+          className="lc-textarea lc-textarea--short"
+          maxLength={2000}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <div className="lc-row-actions">
+          <button
+            type="button"
+            className="lc-btn lc-btn-small lc-btn-danger"
+            onClick={() => review("rejected")}
+            disabled={busy}
+          >
+            {busy ? "Saving..." : "Reject document"}
+          </button>
+          <button
+            type="button"
+            className="lc-btn lc-btn-small"
+            onClick={() => setRejecting(false)}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="lc-btn lc-btn-small"
+        onClick={() => review("verified")}
+        disabled={busy}
+        aria-label={`Verify ${doc.title}`}
+      >
+        <Check size={14} /> Verify
+      </button>
+      <button
+        type="button"
+        className="lc-btn lc-btn-small"
+        onClick={() => setRejecting(true)}
+        disabled={busy}
+        aria-label={`Reject ${doc.title}`}
+      >
+        <X size={14} /> Reject
+      </button>
+    </>
+  );
+}
+
 export default function LawyerCaseDetail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -327,6 +418,7 @@ export default function LawyerCaseDetail() {
   const [hearingForm, setHearingForm] = useState(null);
   // null, "status", or "update"
   const [timelineForm, setTimelineForm] = useState(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [form, setForm] = useState({
     title: "",
     category: "",
@@ -444,6 +536,26 @@ export default function LawyerCaseDetail() {
       setError(`${message} The page could not be refreshed, so please reload it.`);
     }
     setTimelineForm(null);
+  };
+
+  const handleUploaded = async () => {
+    try {
+      setDocuments(await getCaseDocuments(id));
+      setSuccess("Document uploaded. Your client has been notified.");
+    } catch {
+      setError("Document uploaded, but the list could not be refreshed. Please reload the page.");
+    }
+    setUploadOpen(false);
+  };
+
+  const showDocumentError = (message) => {
+    setSuccess("");
+    setError(message);
+  };
+
+  const handleReviewed = (updated) => {
+    setDocuments((docs) => docs.map((d) => (d.id === updated.id ? updated : d)));
+    setSuccess(updated.status === "verified" ? "Document verified." : "Document rejected.");
   };
 
   if (loading) {
@@ -824,6 +936,28 @@ export default function LawyerCaseDetail() {
 
           {tab === "documents" && (
             <section role="tabpanel" aria-label="Documents">
+              {canEdit && !uploadOpen && (
+                <div className="lc-section-actions">
+                  <button
+                    type="button"
+                    className="lc-btn lc-btn-primary"
+                    onClick={() => {
+                      setError("");
+                      setSuccess("");
+                      setUploadOpen(true);
+                    }}
+                  >
+                    <Upload size={16} /> Upload document
+                  </button>
+                </div>
+              )}
+              {canEdit && uploadOpen && (
+                <DocumentUploadForm
+                  caseId={id}
+                  onUploaded={handleUploaded}
+                  onCancel={() => setUploadOpen(false)}
+                />
+              )}
               {documents.length === 0 ? (
                 <div className="lc-state">
                   <FileText size={28} color="#8fa1c2" />
@@ -839,6 +973,7 @@ export default function LawyerCaseDetail() {
                         <th>Type</th>
                         <th>Status</th>
                         <th>Uploaded</th>
+                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -850,15 +985,38 @@ export default function LawyerCaseDetail() {
                               {formatFileSize(doc.size_bytes)}
                               {doc.page_count ? ` · ${doc.page_count} pages` : ""}
                             </div>
+                            <div style={{ fontSize: 12, color: "var(--mut)" }}>
+                              Uploaded by {doc.uploaded_by_name}
+                            </div>
                           </td>
                           <td>{doc.category || "—"}</td>
                           <td>
                             <span className={`lc-badge lc-badge--${doc.status}`}>
                               {DOCUMENT_STATUS_LABELS[doc.status] || doc.status}
                             </span>
+                            {doc.review_note && (
+                              <div className="case-doc-note">{doc.review_note}</div>
+                            )}
                           </td>
                           <td style={{ whiteSpace: "nowrap" }}>
                             {formatDhakaDate(doc.uploaded_at)}
+                          </td>
+                          <td>
+                            <div className="lc-row-actions">
+                              <DocumentDownloadButton
+                                caseId={id}
+                                doc={doc}
+                                onError={showDocumentError}
+                              />
+                              {canEdit && doc.status === "pending_review" && (
+                                <DocumentReview
+                                  caseId={id}
+                                  doc={doc}
+                                  onReviewed={handleReviewed}
+                                  onError={showDocumentError}
+                                />
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}

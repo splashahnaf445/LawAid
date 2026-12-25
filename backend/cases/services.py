@@ -8,7 +8,8 @@ SYS-34..37 write endpoints:
 - create_hearing(case, data) / update_hearing(hearing, data) / emit_hearing_event(...)
 - change_case_status(case, user, ...) / post_case_update(case, user, ...)
 - add_case_update(case, user, message, is_client_visible=True)
-- verify_case_document(document, user, review_note=None)
+- create_case_document(case, user, file, ...)
+- verify_case_document(document, user, status=VERIFIED, review_note=None)
 """
 from datetime import datetime
 import re
@@ -23,6 +24,8 @@ from accounts.models import UserRole
 from appointments.models import Appointment
 from lawyers.models import LawyerProfile, VerificationStatus
 from notifications.services import create_notification
+from core.ids import uuid7
+from . import document_storage
 from .models import (
     Case,
     CaseDocument,
@@ -257,18 +260,59 @@ def change_case_status(case: Case, user, *, status: str, note: str | None = None
     return update
 
 
-def verify_case_document(document: CaseDocument, user, *, review_note: str | None = None) -> CaseDocument:
+def create_case_document(case: Case, user, *, file, category: str, title: str = '',
+                         filed_by_party: str = '') -> CaseDocument:
     """
-    Mark a case document verified with verified_by and verified_at always set server-side.
-    Only the case's lawyer may verify a document (raises PermissionDenied -> HTTP 403 otherwise).
-    (Foundation helper for SYS-36.)
+    Encrypt and store an uploaded file, save its metadata and notify the other party (SYS-36).
+
+    `file` must already be validated by CaseDocumentUploadSerializer.
+    """
+    document_id = uuid7()
+    file_url = document_storage.save(case.id, document_id, file)
+    try:
+        with transaction.atomic():
+            document = CaseDocument.objects.create(
+                id=document_id,
+                case=case,
+                uploaded_by=user,
+                title=title or file.name,
+                category=category,
+                filed_by_party=filed_by_party or None,
+                file_url=file_url,
+                mime_type=file.detected_mime_type,
+                size_bytes=file.size,
+                status=DocumentStatus.PENDING_REVIEW,
+                is_encrypted=True,
+            )
+            create_notification(
+                user=case.client.user if user.id == case.lawyer_id else case.lawyer.user,
+                kind='case_document_uploaded',
+                title=f'New document - {case.case_no}',
+                body=f'{user.full_name} uploaded "{document.title}" ({category}).',
+                entity_type='document',
+                entity_id=document.id,
+            )
+    except Exception:
+        # The row was rolled back, so do not keep a file nobody can reach.
+        document_storage.delete(case.id, document_id)
+        raise
+    return document
+
+
+def verify_case_document(document: CaseDocument, user, *, status: str = DocumentStatus.VERIFIED,
+                         review_note: str | None = None) -> CaseDocument:
+    """
+    Record the lawyer's review of a document: verified (default) or rejected.
+
+    verified_by and verified_at are always set server-side and mean "reviewed by / at".
+    The note belongs to this review, so it replaces the note of an earlier one.
+    Only the case's lawyer may review (raises PermissionDenied -> HTTP 403 otherwise).
     """
     if document.case is None or document.case.lawyer_id != user.id:
-        raise PermissionDenied("Only the case's lawyer can mark a document as verified.")
-    document.status = DocumentStatus.VERIFIED
+        raise PermissionDenied("Only the case's lawyer can verify or reject a document.")
+    document.status = status
     document.verified_by = user
     document.verified_at = timezone.now()
-    if review_note is not None:
-        document.review_note = review_note
+    document.review_note = review_note or None
     document.save(update_fields=['status', 'verified_by', 'verified_at', 'review_note'])
     return document

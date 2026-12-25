@@ -430,12 +430,13 @@ class CasesAPITests(TestCase):
         self.api.force_authenticate(user=self.lawyer_user_1)
         # POST /api/v1/cases/ and PATCH /api/v1/cases/<id>/ are implemented in SYS-34,
         # POST /api/v1/cases/<id>/hearings/ in SYS-35,
-        # POST /api/v1/cases/<id>/updates/ in SYS-37.
+        # POST /api/v1/cases/<id>/updates/ in SYS-37,
+        # POST /api/v1/cases/<id>/documents/ in SYS-36.
         disallowed = {
             'list': ('put', 'patch', 'delete'),
             'detail': ('post', 'put', 'delete'),
             'hearings': ('put', 'patch', 'delete'),
-            'documents': ('post', 'put', 'patch', 'delete'),
+            'documents': ('put', 'patch', 'delete'),
             'updates': ('put', 'patch', 'delete'),
         }
         for name, methods in disallowed.items():

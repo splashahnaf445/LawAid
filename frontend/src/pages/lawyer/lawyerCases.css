@@ -546,3 +546,22 @@
   padding: 0;
   accent-color: var(--amber);
 }
+
+/* Document review (SYS-36) */
+.lc-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lc-reject {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 220px;
+}
+
+.lc-btn-danger {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #f87171;
+}
