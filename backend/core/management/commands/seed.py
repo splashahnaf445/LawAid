@@ -214,4 +214,13 @@ class Command(BaseCommand):
             rejection_reason="Bar Council Sanad copy is blurry and does not match the official Bar Council gazette."
         )
 
-        self.stdout.write(self.style.SUCCESS("Successfully seeded LawAid demo accounts!"))
+        # Seed client profiles, availability slots, and sample appointments (idempotent)
+        from appointments.db.seed_slots import seed_appointments_and_slots
+        seeded_appts = seed_appointments_and_slots()
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Successfully seeded LawAid demo accounts, "
+                f"{seeded_appts['slots_created']} availability slots, "
+                f"and {seeded_appts['appointments_created']} sample appointments!"
+            )
+        )
