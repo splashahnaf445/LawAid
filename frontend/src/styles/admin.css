@@ -1,0 +1,17 @@
+.ad-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 14px 24px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.ad-brand { font-weight: 700; font-size: 18px; color: var(--amber); }
+.ad-nav nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.ad-nav nav a { padding: 6px 12px; border-radius: 8px; color: var(--mut); }
+.ad-nav nav a.active { background: var(--card); color: var(--amber); }
+.ad-nav button { background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--tx); padding: 6px 14px; cursor: pointer; }
+.ad-main { max-width: 1200px; margin: 0 auto; padding: 32px 24px; }
+.ad-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+.ad-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 0; }
+.ad-card h3 { margin: 0 0 12px; font-size: 15px; }
+.ad-value { font-size: 28px; font-weight: 700; color: var(--amber); }
+.ad-chart { display: flex; align-items: flex-end; gap: 16px; height: 180px; }
+.ad-col { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; }
+.ad-bars { flex: 1; display: flex; align-items: flex-end; gap: 4px; }
+.ad-bars i { width: 14px; background: var(--amber); border-radius: 4px 4px 0 0; }
+.ad-bars i + i { background: var(--ok); }
+.ad-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }

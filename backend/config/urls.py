@@ -3,6 +3,7 @@ from django.urls import path, include
 from django.http import JsonResponse
 from rest_framework_simplejwt.views import TokenRefreshView
 from accounts.views import CustomTokenObtainPairView
+from accounts.admin_views import AdminDashboardView
 
 def api_root(request):
     return JsonResponse({
@@ -18,6 +19,7 @@ def api_root(request):
 urlpatterns = [
     path('', api_root, name='api-root'),
     path('admin/', admin.site.urls),
+    path('api/admin/dashboard/', AdminDashboardView.as_view()),
 
     # JWT Authentication
     path('api/auth/token/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),

@@ -1,15 +1,3 @@
-/**
- * Routes.
- *
- * Integration note (integration/merge-all):
- *  - Router, landing and registration pages: Usama (main).
- *  - Login flow, portal logins, protected areas, client dashboard: Saker
- *    (feature/LAW-12-modular-architecture). His AuthProvider / useAuth is the ONE login flow;
- *    every page that needs the signed-in user reads it from there.
- *  - Lawyer directory, admin verification queue and the generic /login page: Ahnaf
- *    (feature/lawyer-verification-and-badge). His pages navigate with onNavigate('<tab>'),
- *    mapped to routes below, and render inside `.lv` so his light styles apply only to them.
- */
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth/AuthContext'
 import ProtectedRoute from './auth/ProtectedRoute'
@@ -29,6 +17,8 @@ import ClientDashboard from './pages/client/ClientDashboard'
 import LawyerAppointments from './pages/lawyer/LawyerAppointments'
 import LawyerAvailability from './pages/lawyer/LawyerAvailability'
 import LawyerDashboard from './pages/lawyer/LawyerDashboard'
+import AdminLayout from './components/AdminLayout'
+import AdminDashboard from './pages/admin/AdminDashboard'
 
 // Saker: client portal pages that belong to later tasks
 const CLIENT_PAGES = ['find-lawyers', 'appointments', 'messages', 'my-cases', 'ai-assistant', 'payments', 'notifications']
@@ -112,7 +102,12 @@ function AppRoutes() {
         <Route path="/lawyer/availability" element={<LawyerAvailability />} />
       </Route>
       <Route element={<ProtectedRoute roles={['admin']} />}>
-        <Route path="/admin/dashboard" element={<PortalHome title="Admin dashboard" />} />
+        <Route element={<AdminLayout />}>
+          <Route path="/admin/dashboard" element={<AdminDashboard />} />
+          {['clients', 'appointments', 'payments', 'complaints', 'reviews'].map((p) => (
+            <Route key={p} path={`/admin/${p}`} element={<ComingSoon title={p} />} />
+          ))}
+        </Route>
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
