@@ -7,3 +7,7 @@ cryptography>=43.0.0
 dj-database-url>=2.2
 python-dotenv>=1.0
 psycopg[binary]>=3.2
+channels>=4.2
+daphne>=4.1
+# Optional: only used when REDIS_URL is set
+channels-redis>=4.2

@@ -1,10 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../auth/AuthContext';
-import { listConversations, listMessages, sendMessage } from '../../api/messages';
+import {
+  connectConversation,
+  downloadAttachment,
+  listConversations,
+  listMessages,
+  sendMessage,
+} from '../../api/messages';
 import { extractApiError } from '../../api/slots';
 
 const POLL_MS = 4000;
-const MAX_LENGTH = 4000; // same limit as the API
+const LIVE_SYNC_MS = 30000; // safety net while the socket is live
+const MAX_LENGTH = 4000; // same limits as the API
+const FILE_TYPES = ['.pdf', '.jpg', '.jpeg', '.png', '.docx'];
+const MAX_FILE_MB = 10;
+const FILE_HINT = `PDF, JPG, PNG or DOCX, up to ${MAX_FILE_MB} MB`;
 
 const timeFormatter = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Dhaka',
@@ -19,7 +29,7 @@ const formatTime = (iso) => (iso ? timeFormatter.format(new Date(iso)) : '');
 const previewOf = (message) =>
   message ? message.body || message.attachment_name || 'Attachment' : 'No messages yet';
 
-/** Add new messages, dropping duplicates (a sent message also comes back from polling). */
+/** Add new messages, dropping duplicates (a sent message also comes back from the socket and polling). */
 function mergeMessages(current, incoming) {
   if (incoming.length === 0) return current;
   const byId = new Map(current.map((m) => [m.id, m]));
@@ -29,8 +39,8 @@ function mergeMessages(current, incoming) {
   );
 }
 
-/** Run `task` now and then every POLL_MS, never overlapping; paused while the page is hidden. */
-function usePolling(task) {
+/** Run `task` now and then every `interval` ms, never overlapping; paused while the page is hidden. */
+function usePolling(task, interval = POLL_MS) {
   useEffect(() => {
     let stopped = false;
     let running = false;
@@ -42,7 +52,7 @@ function usePolling(task) {
       running = true;
       await task();
       running = false;
-      if (!stopped && !document.hidden) timer = window.setTimeout(tick, POLL_MS);
+      if (!stopped && !document.hidden) timer = window.setTimeout(tick, interval);
     };
     const onVisibility = () => (document.hidden ? window.clearTimeout(timer) : tick());
 
@@ -53,7 +63,7 @@ function usePolling(task) {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [task]);
+  }, [task, interval]);
 }
 
 function ErrorBox({ children }) {
@@ -76,8 +86,11 @@ function ChatWindow({ conversation, userId, onActivity }) {
   const [sending, setSending] = useState(false);
   const [pollError, setPollError] = useState('');
   const [sendError, setSendError] = useState('');
-  // Last message received by polling. A message we just sent must not move it: the other
-  // person may have written something slightly earlier that we have not fetched yet.
+  const [live, setLive] = useState(false);
+  const [file, setFile] = useState(null);
+  const fileInput = useRef(null);
+  // Last message received over REST. Messages we sent or got from the socket must not move
+  // it: something slightly earlier may exist that we have not fetched yet.
   const cursor = useRef(null);
   const scrollBox = useRef(null);
 
@@ -95,7 +108,21 @@ function ChatWindow({ conversation, userId, onActivity }) {
       setPollError(extractApiError(err, 'Could not load messages.'));
     }
   }, [conversation.id, onActivity]);
-  usePolling(poll);
+  // Also runs at once whenever `live` changes, which fetches what was missed while offline.
+  usePolling(poll, live ? LIVE_SYNC_MS : POLL_MS);
+
+  useEffect(
+    () =>
+      connectConversation(conversation.id, {
+        onLive: setLive,
+        onMessage: (message) => {
+          setMessages((current) => mergeMessages(current, [message]));
+          // Fetching it marks it as read, so only do that while the page is visible.
+          if (!document.hidden) poll();
+        },
+      }),
+    [conversation.id, poll]
+  );
 
   useEffect(() => {
     const box = scrollBox.current;
@@ -105,18 +132,41 @@ function ChatWindow({ conversation, userId, onActivity }) {
   async function handleSend(event) {
     event.preventDefault();
     const body = draft.trim();
-    if (!body || sending) return;
+    if ((!body && !file) || sending) return;
     setSending(true);
     setSendError('');
     try {
-      const sent = await sendMessage(conversation.id, body);
+      const sent = await sendMessage(conversation.id, body, file);
       setMessages((current) => mergeMessages(current, [sent]));
       setDraft('');
+      setFile(null);
       onActivity();
     } catch (err) {
       setSendError(extractApiError(err, 'Your message was not sent. Please try again.'));
     } finally {
       setSending(false);
+    }
+  }
+
+  function handleFile(event) {
+    const [picked] = event.target.files;
+    event.target.value = ''; // so the same file can be picked again
+    if (!picked) return;
+    const allowed = FILE_TYPES.some((type) => picked.name.toLowerCase().endsWith(type));
+    if (!allowed || picked.size > MAX_FILE_MB * 1024 * 1024) {
+      setSendError(`This file cannot be sent. Allowed: ${FILE_HINT}.`);
+      return;
+    }
+    setSendError('');
+    setFile(picked);
+  }
+
+  async function handleDownload(message) {
+    setSendError('');
+    try {
+      await downloadAttachment(message);
+    } catch (err) {
+      setSendError(extractApiError(err, 'Could not download the file.'));
     }
   }
 
@@ -126,8 +176,11 @@ function ChatWindow({ conversation, userId, onActivity }) {
 
   return (
     <section className="portal-card" style={chatStyle} aria-label={`Chat with ${conversation.other_person.full_name}`}>
-      <div style={{ paddingBottom: 12, borderBottom: '1px solid var(--line)' }}>
-        {conversation.other_person.full_name}
+      <div style={headerStyle}>
+        <span>{conversation.other_person.full_name}</span>
+        <small role="status" style={{ color: live ? 'var(--ok)' : 'var(--mut)', whiteSpace: 'nowrap' }}>
+          {live ? '● Live' : '○ Reconnecting...'}
+        </small>
       </div>
 
       <div ref={scrollBox} style={messagesStyle} aria-live="polite">
@@ -137,7 +190,17 @@ function ChatWindow({ conversation, userId, onActivity }) {
           const mine = message.sender_id === userId;
           return (
             <div key={message.id} style={{ ...bubbleStyle, ...(mine ? mineStyle : theirsStyle) }}>
-              <div>{message.body || message.attachment_name || 'Attachment'}</div>
+              {message.body && <div>{message.body}</div>}
+              {message.attachment_url && (
+                <button
+                  type="button"
+                  style={chipStyle}
+                  title="Download"
+                  onClick={() => handleDownload(message)}
+                >
+                  📎 {message.attachment_name || 'Attachment'}
+                </button>
+              )}
               <small style={{ color: mine ? '#fff' : 'var(--mut)' }}>{formatTime(message.sent_at)}</small>
             </div>
           );
@@ -146,6 +209,36 @@ function ChatWindow({ conversation, userId, onActivity }) {
 
       {pollError && <ErrorBox>{pollError}</ErrorBox>}
       {sendError && <ErrorBox>{sendError}</ErrorBox>}
+      <div style={attachRowStyle}>
+        <input
+          ref={fileInput}
+          type="file"
+          hidden
+          aria-label="Attach a file"
+          accept={FILE_TYPES.join(',')}
+          onChange={handleFile}
+        />
+        <button
+          type="button"
+          className="btn ghost sm"
+          disabled={sending}
+          onClick={() => fileInput.current.click()}
+        >
+          Attach
+        </button>
+        <small style={fileNameStyle}>{file ? file.name : FILE_HINT}</small>
+        {file && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            aria-label="Remove file"
+            disabled={sending}
+            onClick={() => setFile(null)}
+          >
+            ✕
+          </button>
+        )}
+      </div>
       <form onSubmit={handleSend} style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
         <textarea
           aria-label="Message"
@@ -157,7 +250,7 @@ function ChatWindow({ conversation, userId, onActivity }) {
           onKeyDown={handleKeyDown}
           style={{ resize: 'none' }}
         />
-        <button type="submit" className="btn" disabled={sending || !draft.trim()}>
+        <button type="submit" className="btn" disabled={sending || (!draft.trim() && !file)}>
           {sending ? 'Sending...' : 'Send'}
         </button>
       </form>
@@ -238,6 +331,10 @@ export default function Messages() {
 }
 
 const chatStyle = { flex: '3 1 340px', minWidth: 0, display: 'flex', flexDirection: 'column', height: 540, padding: 16 };
+const headerStyle = { display: 'flex', justifyContent: 'space-between', gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--line)' };
+const attachRowStyle = { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 };
+const fileNameStyle = { minWidth: 0, fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const chipStyle = { display: 'block', maxWidth: '100%', margin: '4px 0', padding: '6px 10px', border: '1px solid currentColor', borderRadius: 999, background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'left', overflowWrap: 'anywhere', cursor: 'pointer' };
 const messagesStyle = { flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 0' };
 const bubbleStyle = { maxWidth: '75%', padding: '8px 12px', borderRadius: 12, fontWeight: 400, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 const mineStyle = { alignSelf: 'flex-end', background: 'var(--amb2)', color: '#fff' };

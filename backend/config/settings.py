@@ -18,6 +18,7 @@ ALLOWED_HOSTS = [h.strip() for h in os.getenv('ALLOWED_HOSTS', '*').split(',') i
 
 # Modular Django apps for LawAid
 INSTALLED_APPS = [
+    'daphne',  # SYS-32: must stay first, so runserver also serves WebSockets
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -29,6 +30,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt',
     'corsheaders',
+    'channels',
 
     # Core & modular domain apps
     'core.apps.CoreConfig',
@@ -75,6 +77,17 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
+
+# Real-time chat (SYS-32). Without REDIS_URL messages are passed on in memory, which only
+# works when a single server process runs (development / demo).
+REDIS_URL = os.getenv('REDIS_URL', '')
+if REDIS_URL:
+    CHANNEL_LAYERS = {'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {'hosts': [REDIS_URL]},
+    }}
+else:
+    CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 
 # Database configuration:
 # Uses PostgreSQL with schema 'lawaid' when configured, or SQLite fallback for local test execution
@@ -147,6 +160,10 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 # Encrypted verification documents storage (NFR-4)
 ENCRYPTED_DOCUMENTS_DIR = os.path.join(BASE_DIR, 'storage', 'encrypted_documents')
 os.makedirs(ENCRYPTED_DOCUMENTS_DIR, exist_ok=True)
+
+# Encrypted chat attachments (SYS-32). Private folder: no URL serves it.
+CHAT_ATTACHMENTS_DIR = os.getenv('CHAT_ATTACHMENTS_DIR') or os.path.join(BASE_DIR, 'storage', 'chat_attachments')
+CHAT_ATTACHMENT_MAX_MB = int(os.getenv('CHAT_ATTACHMENT_MAX_MB') or 10)
 
 # Master encryption key
 # The old default key was published in the repo, so anyone could decrypt the NID / Bar
