@@ -1316,3 +1316,11 @@ UPDATE users SET password_hash = 'bcrypt$' || substr(password_hash, 7) WHERE pas
 UPDATE users SET password_hash = 'bcrypt$' || password_hash            WHERE password_hash LIKE '$2%';
 
 COMMIT;
+-- Default notification templates (in-app + SMS + push)
+INSERT INTO notification_templates (key, channel, title_template, body_template)
+SELECT k, c::notif_channel, t, b FROM (VALUES
+  ('appointment_reminder', 'Upcoming appointment', 'Your consultation with {lawyer} is at {time}.'),
+  ('hearing_reminder',     'Upcoming court hearing', 'Hearing for case {case_no} is at {time}.'),
+  ('payment_reminder',     'Payment due', 'BDT {amount} is due by {time}.')
+) v(k, t, b) CROSS JOIN unnest(ARRAY['in_app','sms','push']) c
+ON CONFLICT (key, channel) DO NOTHING;
