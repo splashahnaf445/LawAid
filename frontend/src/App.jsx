@@ -15,21 +15,12 @@ import RegisterLawyer from './pages/RegisterLawyer.jsx'
 import RoleSelect from './pages/RoleSelect.jsx'
 import ClientDashboard from './pages/client/ClientDashboard'
 import Notifications from './pages/client/Notifications'
-
-
-
-
-
-
-
-
-
-
 import LawyerAppointments from './pages/lawyer/LawyerAppointments'
 import LawyerAvailability from './pages/lawyer/LawyerAvailability'
 import LawyerDashboard from './pages/lawyer/LawyerDashboard'
 import AdminLayout from './components/AdminLayout'
 import AdminDashboard from './pages/admin/AdminDashboard'
+import ClientAccounts from './pages/admin/ClientAccounts'
 
 // Saker: client portal pages that belong to later tasks
 const CLIENT_PAGES = ['find-lawyers', 'appointments', 'messages', 'my-cases', 'ai-assistant', 'payments', 'notifications']
@@ -115,10 +106,14 @@ function AppRoutes() {
       <Route element={<ProtectedRoute roles={['admin']} />}>
         <Route element={<AdminLayout />}>
           <Route path="/admin/dashboard" element={<AdminDashboard />} />
-          {['clients', 'appointments', 'payments', 'complaints', 'reviews'].map((p) => (
+          {['appointments', 'payments', 'complaints', 'reviews'].map((p) => (
             <Route key={p} path={`/admin/${p}`} element={<ComingSoon title={p} />} />
           ))}
         </Route>
+                  <Route path="/admin/clients" element={<ClientAccounts />} />
+          {['appointments', 'payments', 'complaints', 'reviews'].map((p) => (
+            <Route key={p} path={`/admin/${p}`} element={<ComingSoon title={p} />} />
+          ))}
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

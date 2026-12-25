@@ -15,3 +15,15 @@
 .ad-bars i { width: 14px; background: var(--amber); border-radius: 4px 4px 0 0; }
 .ad-bars i + i { background: var(--ok); }
 .ad-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ad-filter, .ad-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.ad input, .ad select { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; color: var(--tx); padding: 8px 12px; font: inherit; }
+.ad-filter input { flex: 1; min-width: 220px; }
+.ad-btn { background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--tx); padding: 7px 14px; cursor: pointer; }
+.ad-btn:hover { border-color: var(--amber); }
+.ad-btn:disabled { opacity: .5; cursor: default; }
+.ad-btn.danger { color: var(--r); }
+.ad-ok { color: var(--ok); }
+.ad-bad, .ad-error { color: var(--r); }
+.ad-modal { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 16px; z-index: 20; }
+.ad-modal .ad-card { width: min(460px, 100%); max-height: 90vh; overflow: auto; }
+.ad-modal select { width: 100%; margin-bottom: 16px; }

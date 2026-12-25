@@ -4,6 +4,9 @@ from django.http import JsonResponse
 from rest_framework_simplejwt.views import TokenRefreshView
 from accounts.views import CustomTokenObtainPairView
 from accounts.admin_views import AdminDashboardView
+from accounts.admin_views import (
+    AdminDashboardView, ClientActionView, ClientDetailView, ClientListView,
+)
 
 def api_root(request):
     return JsonResponse({
@@ -31,4 +34,8 @@ urlpatterns = [
     path('api/v1/notifications/', include('notifications.urls')),
     path('api/reference/', include('lawyers.reference_urls')),
     path('api/v1/', include('appointments.urls')),
+
+    path('api/admin/clients/', ClientListView.as_view()),
+    path('api/admin/clients/<uuid:pk>/', ClientDetailView.as_view()),
+    path('api/admin/clients/<uuid:pk>/<str:action>/', ClientActionView.as_view()),
 ]
