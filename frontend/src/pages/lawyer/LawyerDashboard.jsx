@@ -15,6 +15,12 @@ export default function LawyerDashboard() {
       </div>
 
       <div className="portal-grid">
+        <Link className="portal-card" to="/lawyer/appointments">
+          <div>Appointments &amp; Requests</div>
+          <small style={{ display: 'block', fontWeight: 400, marginTop: 6 }}>
+            Review incoming booking requests, accept, decline, or propose a new slot.
+          </small>
+        </Link>
         <Link className="portal-card" to="/lawyer/availability">
           <div>Availability &amp; Slots</div>
           <small style={{ display: 'block', fontWeight: 400, marginTop: 6 }}>
