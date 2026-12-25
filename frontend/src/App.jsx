@@ -26,6 +26,7 @@ import RegisterClient from './pages/RegisterClient.jsx'
 import RegisterLawyer from './pages/RegisterLawyer.jsx'
 import RoleSelect from './pages/RoleSelect.jsx'
 import ClientDashboard from './pages/client/ClientDashboard'
+import LawyerAppointments from './pages/lawyer/LawyerAppointments'
 import LawyerAvailability from './pages/lawyer/LawyerAvailability'
 import LawyerDashboard from './pages/lawyer/LawyerDashboard'
 
@@ -107,6 +108,7 @@ function AppRoutes() {
       </Route>
       <Route element={<ProtectedRoute roles={['lawyer']} />}>
         <Route path="/lawyer/dashboard" element={<LawyerDashboard />} />
+        <Route path="/lawyer/appointments" element={<LawyerAppointments />} />
         <Route path="/lawyer/availability" element={<LawyerAvailability />} />
       </Route>
       <Route element={<ProtectedRoute roles={['admin']} />}>
