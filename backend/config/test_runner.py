@@ -21,6 +21,7 @@ class LawAidTestRunner(DiscoverRunner):
             # lightweight SQLite test schema. Avoid replaying stale migrations.
             migration_modules = dict(getattr(settings, "MIGRATION_MODULES", {}))
             migration_modules["accounts"] = None
+            migration_modules["lawyers"] = None  # depends on accounts migrations
             settings.MIGRATION_MODULES = migration_modules
 
             # Schema-first models are unmanaged outside tests. Let syncdb create

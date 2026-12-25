@@ -57,7 +57,7 @@ class ClientNotificationAPITests(APITestCase):
 
     def test_read_all_only_updates_current_users_notifications(self):
         self.client.force_authenticate(user=self.client_user)
-        response = self.client.post(reverse("notification-read-all"))
+        response = self.client.post(reverse("notification-mark-all-read"))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.own_notification.refresh_from_db()
         self.other_notification.refresh_from_db()
