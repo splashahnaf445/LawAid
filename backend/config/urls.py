@@ -34,6 +34,7 @@ urlpatterns = [
     path('api/v1/notifications/', include('notifications.urls')),
     path('api/reference/', include('lawyers.reference_urls')),
     path('api/v1/', include('appointments.urls')),
+    path('api/v1/', include('cases.urls')),
 
     path('api/admin/clients/', ClientListView.as_view()),
     path('api/admin/clients/<uuid:pk>/', ClientDetailView.as_view()),
