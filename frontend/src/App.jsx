@@ -19,6 +19,9 @@ import MyCases from './pages/client/MyCases'
 import Notifications from './pages/client/Notifications'
 import LawyerAppointments from './pages/lawyer/LawyerAppointments'
 import LawyerAvailability from './pages/lawyer/LawyerAvailability'
+import LawyerCaseDetail from './pages/lawyer/LawyerCaseDetail'
+import LawyerCaseNew from './pages/lawyer/LawyerCaseNew'
+import LawyerCases from './pages/lawyer/LawyerCases'
 import LawyerDashboard from './pages/lawyer/LawyerDashboard'
 import AdminLayout from './components/AdminLayout'
 import AdminDashboard from './pages/admin/AdminDashboard'
@@ -106,6 +109,9 @@ function AppRoutes() {
         <Route path="/lawyer/dashboard" element={<LawyerDashboard />} />
         <Route path="/lawyer/appointments" element={<LawyerAppointments />} />
         <Route path="/lawyer/availability" element={<LawyerAvailability />} />
+        <Route path="/lawyer/cases" element={<LawyerCases />} />
+        <Route path="/lawyer/cases/new" element={<LawyerCaseNew />} />
+        <Route path="/lawyer/cases/:id" element={<LawyerCaseDetail />} />
       </Route>
       <Route element={<ProtectedRoute roles={['admin']} />}>
         <Route element={<AdminLayout />}>

@@ -8,12 +8,15 @@ lawyer_id, next_hearing_at, timestamps) are strictly read-only.
 """
 from rest_framework import serializers
 
+from accounts.models import ClientProfile
+from lawyers.models import Court, PracticeArea
 from .models import (
     Case,
     CaseDocument,
     CaseHearing,
     CaseTeamMember,
     CaseUpdate,
+    CaseUrgency,
     DocumentRequest,
     DocumentRequestItem,
     DocumentStatus,
@@ -21,13 +24,14 @@ from .models import (
 
 
 class CaseSerializer(serializers.ModelSerializer):
-    """Read-only serializer matching OpenAPI schema Case (SYS-91, display names SYS-84)."""
+    """Read-only serializer matching OpenAPI schema Case (SYS-91, display names SYS-84/SYS-34)."""
     practice_area_id = serializers.IntegerField(read_only=True, allow_null=True)
     court_id = serializers.IntegerField(read_only=True, allow_null=True)
     court_name = serializers.CharField(source='court.name', read_only=True, allow_null=True, default=None)
     lawyer_id = serializers.UUIDField(read_only=True)
     lawyer_name = serializers.SerializerMethodField()
     client_id = serializers.UUIDField(read_only=True)
+    client_name = serializers.CharField(source='client.user.full_name', read_only=True, allow_null=True, default=None)
 
     class Meta:
         model = Case
@@ -45,6 +49,7 @@ class CaseSerializer(serializers.ModelSerializer):
             'lawyer_id',
             'lawyer_name',
             'client_id',
+            'client_name',
             'opposing_party',
             'narrative',
             'status',
@@ -73,6 +78,101 @@ class CaseSerializer(serializers.ModelSerializer):
         if honorific and not full_name.lower().startswith(honorific.lower()):
             return f"{honorific} {full_name}"
         return full_name
+
+
+class CaseCreateSerializer(serializers.Serializer):
+    """
+    Validate lawyer case creation (POST /api/v1/cases/, SYS-34).
+
+    case_no, lawyer_id, and status are strictly server-set and ignored if sent.
+    """
+    client_id = serializers.UUIDField()
+    title = serializers.CharField(max_length=500, trim_whitespace=True)
+    category = serializers.CharField(max_length=200, trim_whitespace=True)
+    court_id = serializers.IntegerField(required=False, allow_null=True)
+    practice_area_id = serializers.IntegerField(required=False, allow_null=True)
+    nature_tag = serializers.CharField(max_length=120, required=False, allow_null=True, allow_blank=True)
+    bench = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
+    jurisdiction = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
+    opposing_party = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
+    narrative = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    urgency = serializers.ChoiceField(choices=CaseUrgency.choices, required=False, default=CaseUrgency.REGULAR)
+    filed_at = serializers.DateField(required=False, allow_null=True)
+    stamp_fee_bdt = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True, min_value=0)
+
+    def validate_client_id(self, value):
+        client = ClientProfile.objects.filter(user_id=value).first()
+        if client is None:
+            raise serializers.ValidationError('Client does not exist.')
+        return client
+
+    def validate_court_id(self, value):
+        if value is None:
+            return None
+        court = Court.objects.filter(pk=value).first()
+        if court is None:
+            raise serializers.ValidationError('Court does not exist.')
+        return court
+
+    def validate_practice_area_id(self, value):
+        if value is None:
+            return None
+        area = PracticeArea.objects.filter(pk=value).first()
+        if area is None:
+            raise serializers.ValidationError('Practice area does not exist.')
+        return area
+
+    def validate(self, attrs):
+        from .services import lawyer_has_appointment_with_client
+
+        lawyer = self.context.get('lawyer')
+        client = attrs.pop('client_id')
+        attrs['client'] = client
+
+        if lawyer is not None and not lawyer_has_appointment_with_client(lawyer.user_id, client.user_id):
+            raise serializers.ValidationError({
+                'client_id': ['You can only open a case for your own client.'],
+            })
+
+        if 'court_id' in attrs:
+            attrs['court'] = attrs.pop('court_id')
+        if 'practice_area_id' in attrs:
+            attrs['practice_area'] = attrs.pop('practice_area_id')
+
+        for optional_text in ('nature_tag', 'bench', 'jurisdiction', 'opposing_party', 'narrative'):
+            if optional_text in attrs and attrs[optional_text] == '':
+                attrs[optional_text] = None
+
+        return attrs
+
+
+class CasePatchSerializer(serializers.Serializer):
+    """
+    Validate partial case edits (PATCH /api/v1/cases/<id>/, SYS-34).
+
+    status, case_no, lawyer_id, and client_id are intentionally omitted so they
+    cannot be changed via this endpoint (status changes belong to SYS-37).
+    """
+    title = serializers.CharField(max_length=500, trim_whitespace=True, required=False)
+    category = serializers.CharField(max_length=200, trim_whitespace=True, required=False)
+    court_id = serializers.IntegerField(required=False, allow_null=True)
+    narrative = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    urgency = serializers.ChoiceField(choices=CaseUrgency.choices, required=False)
+
+    def validate_court_id(self, value):
+        if value is None:
+            return None
+        court = Court.objects.filter(pk=value).first()
+        if court is None:
+            raise serializers.ValidationError('Court does not exist.')
+        return court
+
+    def validate(self, attrs):
+        if 'court_id' in attrs:
+            attrs['court'] = attrs.pop('court_id')
+        if 'narrative' in attrs and attrs['narrative'] == '':
+            attrs['narrative'] = None
+        return attrs
 
 
 class CaseHearingSerializer(serializers.ModelSerializer):
