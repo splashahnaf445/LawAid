@@ -16,6 +16,7 @@ import RoleSelect from './pages/RoleSelect.jsx'
 import ClientDashboard from './pages/client/ClientDashboard'
 import CaseDetail from './pages/client/CaseDetail'
 import MyCases from './pages/client/MyCases'
+import Messages from './pages/client/Messages'
 import Notifications from './pages/client/Notifications'
 import LawyerAppointments from './pages/lawyer/LawyerAppointments'
 import LawyerAvailability from './pages/lawyer/LawyerAvailability'
@@ -23,12 +24,14 @@ import LawyerCaseDetail from './pages/lawyer/LawyerCaseDetail'
 import LawyerCaseNew from './pages/lawyer/LawyerCaseNew'
 import LawyerCases from './pages/lawyer/LawyerCases'
 import LawyerDashboard from './pages/lawyer/LawyerDashboard'
+import LawyerMessages from './pages/lawyer/LawyerMessages'
 import AdminLayout from './components/AdminLayout'
 import AdminDashboard from './pages/admin/AdminDashboard'
 import ClientAccounts from './pages/admin/ClientAccounts'
 
 // Saker: client portal pages that belong to later tasks
 const CLIENT_PAGES = ['find-lawyers', 'appointments', 'messages', 'ai-assistant', 'payments', 'notifications']
+const CLIENT_PAGES = ['find-lawyers', 'appointments', 'my-cases', 'ai-assistant', 'payments', 'notifications']
 
 // Ahnaf's tab names -> routes
 const TAB_PATHS = {
@@ -102,6 +105,7 @@ function AppRoutes() {
           <Route path="/client/dashboard" element={<ClientDashboard />} />
           <Route path="/client/my-cases" element={<MyCases />} />
           <Route path="/client/my-cases/:id" element={<CaseDetail />} />
+          <Route path="/client/messages" element={<Messages />} />
           {CLIENT_PAGES.map((p) => p === 'notifications' ? <Route key={p} path={`/client/${p}`} element={<Notifications />} /> : <Route key={p} path={`/client/${p}`} element={<ComingSoon title={p} />} />)}
         </Route>
       </Route>
@@ -112,6 +116,7 @@ function AppRoutes() {
         <Route path="/lawyer/cases" element={<LawyerCases />} />
         <Route path="/lawyer/cases/new" element={<LawyerCaseNew />} />
         <Route path="/lawyer/cases/:id" element={<LawyerCaseDetail />} />
+        <Route path="/lawyer/messages" element={<LawyerMessages />} />
       </Route>
       <Route element={<ProtectedRoute roles={['admin']} />}>
         <Route element={<AdminLayout />}>

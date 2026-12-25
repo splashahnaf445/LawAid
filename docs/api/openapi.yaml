@@ -2196,19 +2196,26 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /api/conversations/:
+  /api/v1/conversations/:
     get:
       tags: [Chat]
       summary: My conversations
       description: |
-        Most recent `last_message_at` first. Real-time delivery is planned over a WebSocket
-        (`ws://localhost:8000/ws/chat/{conversation_id}/`), outside this REST contract.
+        The caller's conversations with the other person's name, the last message and the
+        number of unread messages. Newest activity first, not paginated.
 
-        **Roles:** client, lawyer.
+        There is one conversation per client-lawyer pair. It is created automatically the
+        first time either person calls this endpoint after an appointment between them was
+        confirmed, and stays available afterwards. The pages poll about every 4 seconds;
+        real-time delivery is planned separately (SYS-32).
+
+        **Roles:** client, lawyer (own conversations only; anyone else gets an empty list).
       operationId: listConversations
-      x-status: planned
-      x-owner: unassigned
-      x-jira: SYS-32
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-85
+      x-branch: feature/SYS-85-messages
+      x-merged-to-main: false
       x-roles: [client, lawyer]
       responses:
         '200':
@@ -2221,10 +2228,86 @@ paths:
                   $ref: '#/components/schemas/Conversation'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/conversations/{conversation_id}/messages/:
+    get:
+      tags: [Chat]
+      summary: Messages in a conversation
+      description: |
+        Oldest first, not paginated. Pass `after` to fetch only newer messages when polling.
+        Messages from the other person that are returned are marked as read (`read_at`).
+
+        **Roles:** the conversation's client or lawyer (anyone else receives 404).
+      operationId: listMessages
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-85
+      x-branch: feature/SYS-85-messages
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: after
+          in: query
+          description: |
+            Return only messages newer than this: the id of a message in this conversation
+            (recommended), or an ISO-8601 date-time.
+          schema:
+            type: string
+          example: f2000000-0000-7000-8000-000000000003
+      responses:
+        '200':
+          description: Messages.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Message'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Chat]
+      summary: Send a message
+      description: |
+        Sends a text message. The sender is always the logged-in user; any other field in
+        the body is ignored. Attachments are not supported yet.
+
+        **Roles:** the conversation's client or lawyer (anyone else receives 404).
+      operationId: sendMessage
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-85
+      x-branch: feature/SYS-85-messages
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageCreate'
+      responses:
+        '201':
+          description: Message stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/conversations/:
     post:
       tags: [Chat]
       summary: Start (or reopen) a conversation
@@ -2257,77 +2340,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Conversation'
-        '400':
-          $ref: '#/components/responses/ValidationError'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-
-  /api/conversations/{conversation_id}/messages/:
-    get:
-      tags: [Chat]
-      summary: Messages in a conversation
-      description: |
-        Newest first, paginated.
-
-        **Roles:** the conversation's client or lawyer.
-      operationId: listMessages
-      x-status: planned
-      x-owner: unassigned
-      x-jira: SYS-32
-      x-roles: [client, lawyer]
-      parameters:
-        - $ref: '#/components/parameters/ConversationId'
-        - $ref: '#/components/parameters/Page'
-      responses:
-        '200':
-          description: A page of messages.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MessagePage'
-        '400':
-          $ref: '#/components/responses/ValidationError'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    post:
-      tags: [Chat]
-      summary: Send a message
-      description: |
-        Text as JSON, or a file as multipart (`msg_type` becomes `file`). `body` or an
-        attachment is required.
-
-        **Roles:** the conversation's client or lawyer.
-      operationId: sendMessage
-      x-status: planned
-      x-owner: unassigned
-      x-jira: SYS-32
-      x-roles: [client, lawyer]
-      parameters:
-        - $ref: '#/components/parameters/ConversationId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MessageCreate'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/MessageUpload'
-      responses:
-        '201':
-          description: Message stored.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Message'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -5839,6 +5851,27 @@ components:
           type: string
           format: date-time
           nullable: true
+        other_person:
+          type: object
+          description: The lawyer when the caller is the client, and the client when the caller is the lawyer.
+          properties:
+            id:
+              type: string
+              format: uuid
+            full_name:
+              type: string
+            avatar_url:
+              type: string
+              nullable: true
+        last_message:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Message'
+        unread_count:
+          type: integer
+          minimum: 0
+          description: Messages from the other person the caller has not read.
       example:
         id: f0000000-0000-7000-8000-000000000001
         client_id: a0000000-0000-7000-8000-000000000022
@@ -5847,6 +5880,21 @@ components:
         appointment_id: null
         created_at: '2026-11-10T12:00:00+06:00'
         last_message_at: '2026-11-20T13:40:00+06:00'
+        other_person:
+          id: a0000000-0000-7000-8000-000000000015
+          full_name: Rezwana Karim
+          avatar_url: null
+        last_message:
+          id: f2000000-0000-7000-8000-000000000003
+          conversation_id: f0000000-0000-7000-8000-000000000001
+          sender_id: a0000000-0000-7000-8000-000000000015
+          msg_type: text
+          body: The documents look strong, we can proceed.
+          attachment_url: null
+          attachment_name: null
+          sent_at: '2026-11-20T13:40:00+06:00'
+          read_at: null
+        unread_count: 1
     ConversationCreate:
       type: object
       description: Clients send `lawyer_id`; lawyers send `client_id`.
@@ -5914,28 +5962,10 @@ components:
         body:
           type: string
           minLength: 1
+          maxLength: 4000
+          description: Leading and trailing spaces are removed; a blank message is rejected.
       example:
         body: Thank you. I will bring it on Thursday.
-    MessageUpload:
-      type: object
-      required: [attachment]
-      properties:
-        body:
-          type: string
-        attachment:
-          type: string
-          format: binary
-    MessagePage:
-      allOf:
-        - $ref: '#/components/schemas/PageMeta'
-        - type: object
-          required: [results]
-          properties:
-            results:
-              type: array
-              items:
-                $ref: '#/components/schemas/Message'
-
     Case:
       type: object
       properties:
