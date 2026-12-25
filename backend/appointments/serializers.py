@@ -1,19 +1,54 @@
 """
-Serializers for appointments and availability slots (SYS-90).
+Serializers for appointments and availability slots (SYS-90, SYS-27).
 
 All server-controlled fields (status, fee_amount, is_free, is_sos, ai_recommended,
 scheduled_start, scheduled_end, hold_expires_at, client_id, cancelled_by,
 cancel_reason, timestamps) are strictly read-only.
 """
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
 from rest_framework import serializers
 
 from lawyers.models import PracticeArea
 from .models import Appointment, AvailabilitySlot, ConsultationFormat
 
+DHAKA_TZ = ZoneInfo('Asia/Dhaka')
+DEFAULT_SLOT_FORMATS = ['video', 'audio', 'chat']
+MAX_WEEKLY_SPAN_DAYS = 90
+
+
+def _ensure_dhaka_aware(dt: datetime) -> datetime:
+    """Interpret naive datetimes as Asia/Dhaka; keep aware datetimes as-is."""
+    if timezone.is_naive(dt):
+        return dt.replace(tzinfo=DHAKA_TZ)
+    return dt
+
+
+def _format_dhaka_iso(dt: datetime) -> str:
+    """Serialize datetimes in Asia/Dhaka local ISO-8601 format (+06:00)."""
+    return timezone.localtime(dt, DHAKA_TZ).isoformat()
+
+
+class DhakaDateTimeField(serializers.DateTimeField):
+    """DateTimeField that treats naive input as Asia/Dhaka and outputs Asia/Dhaka."""
+
+    def to_internal_value(self, value):
+        dt = super().to_internal_value(value)
+        return _ensure_dhaka_aware(dt)
+
+    def to_representation(self, value):
+        if value is None:
+            return None
+        return _format_dhaka_iso(value)
+
 
 class AvailabilitySlotSerializer(serializers.ModelSerializer):
     """Read-only serializer matching OpenAPI schema AvailabilitySlot."""
     lawyer_id = serializers.UUIDField(read_only=True)
+    starts_at = DhakaDateTimeField(read_only=True)
+    ends_at = DhakaDateTimeField(read_only=True)
     formats = serializers.SerializerMethodField()
 
     class Meta:
@@ -30,6 +65,138 @@ class AvailabilitySlotSerializer(serializers.ModelSerializer):
 
     def get_formats(self, obj):
         return obj.get_formats_list()
+
+
+class AvailabilitySlotCreateSerializer(serializers.Serializer):
+    """Validate creation of a single lawyer availability slot (SYS-27)."""
+    starts_at = DhakaDateTimeField()
+    ends_at = DhakaDateTimeField()
+    formats = serializers.ListField(
+        child=serializers.ChoiceField(choices=ConsultationFormat.choices),
+        required=False,
+        allow_empty=False,
+        default=list,
+    )
+
+    def validate_formats(self, value):
+        if not value:
+            return list(DEFAULT_SLOT_FORMATS)
+        # Preserve order while deduplicating.
+        seen = set()
+        cleaned = []
+        for item in value:
+            if item not in seen:
+                seen.add(item)
+                cleaned.append(item)
+        return cleaned
+
+    def validate(self, attrs):
+        starts_at = attrs['starts_at']
+        ends_at = attrs['ends_at']
+        if 'formats' not in attrs or not attrs['formats']:
+            attrs['formats'] = list(DEFAULT_SLOT_FORMATS)
+
+        now = timezone.now()
+        if starts_at <= now:
+            raise serializers.ValidationError({'starts_at': ['Slot start time must be in the future.']})
+        if ends_at <= starts_at:
+            raise serializers.ValidationError({'ends_at': ['End time must be after start time.']})
+        return attrs
+
+
+class WeeklySlotPatternSerializer(serializers.Serializer):
+    """
+    Validate a weekly recurring availability pattern (SYS-27).
+
+    Example:
+      {
+        "weekdays": [0, 2],
+        "start_time": "16:00",
+        "end_time": "18:00",
+        "slot_minutes": 30,
+        "from_date": "2026-12-28",
+        "to_date": "2027-01-10",
+        "formats": ["video", "audio", "chat"]
+      }
+    Weekdays follow Python convention: 0=Monday .. 6=Sunday.
+    Times are interpreted in Asia/Dhaka.
+    """
+    weekdays = serializers.ListField(
+        child=serializers.IntegerField(min_value=0, max_value=6),
+        allow_empty=False,
+    )
+    start_time = serializers.TimeField()
+    end_time = serializers.TimeField()
+    slot_minutes = serializers.IntegerField(min_value=10, max_value=240)
+    from_date = serializers.DateField()
+    to_date = serializers.DateField()
+    formats = serializers.ListField(
+        child=serializers.ChoiceField(choices=ConsultationFormat.choices),
+        required=False,
+        allow_empty=False,
+        default=list,
+    )
+
+    def validate_weekdays(self, value):
+        return sorted(set(value))
+
+    def validate_formats(self, value):
+        if not value:
+            return list(DEFAULT_SLOT_FORMATS)
+        seen = set()
+        cleaned = []
+        for item in value:
+            if item not in seen:
+                seen.add(item)
+                cleaned.append(item)
+        return cleaned
+
+    def validate(self, attrs):
+        if 'formats' not in attrs or not attrs['formats']:
+            attrs['formats'] = list(DEFAULT_SLOT_FORMATS)
+
+        start_time = attrs['start_time']
+        end_time = attrs['end_time']
+        from_date = attrs['from_date']
+        to_date = attrs['to_date']
+        slot_minutes = attrs['slot_minutes']
+        weekdays = set(attrs['weekdays'])
+
+        if end_time <= start_time:
+            raise serializers.ValidationError({'end_time': ['End time must be after start time.']})
+        if to_date < from_date:
+            raise serializers.ValidationError({'to_date': ['End date must not be earlier than start date.']})
+        if (to_date - from_date).days > MAX_WEEKLY_SPAN_DAYS:
+            raise serializers.ValidationError(
+                {'to_date': [f'Date range cannot exceed {MAX_WEEKLY_SPAN_DAYS} days.']}
+            )
+
+        now = timezone.now()
+        step = timedelta(minutes=slot_minutes)
+        windows = []
+
+        day = from_date
+        while day <= to_date:
+            if day.weekday() in weekdays:
+                cursor = datetime.combine(day, start_time, tzinfo=DHAKA_TZ)
+                day_end = datetime.combine(day, end_time, tzinfo=DHAKA_TZ)
+                while cursor + step <= day_end:
+                    slot_end = cursor + step
+                    if cursor <= now:
+                        raise serializers.ValidationError(
+                            {'from_date': ['Generated slots must all start in the future.']}
+                        )
+                    windows.append((cursor, slot_end))
+                    cursor = slot_end
+            day += timedelta(days=1)
+
+        if not windows:
+            raise serializers.ValidationError(
+                {'non_field_errors': ['No slots match the given weekdays, times, and date range.']}
+            )
+
+        attrs['_slot_windows'] = windows
+        return attrs
 
 
 class AppointmentSerializer(serializers.ModelSerializer):
@@ -101,3 +268,22 @@ class AppointmentCreateSerializer(serializers.Serializer):
         if value is not None and not PracticeArea.objects.filter(id=value).exists():
             raise serializers.ValidationError("Practice area does not exist.")
         return value
+
+
+class LawyerAppointmentSerializer(AppointmentSerializer):
+    """Extends AppointmentSerializer with read-only client name for the lawyer portal."""
+    client_name = serializers.CharField(source='client.user.full_name', read_only=True)
+
+    class Meta(AppointmentSerializer.Meta):
+        fields = AppointmentSerializer.Meta.fields + ['client_name']
+        read_only_fields = fields
+
+
+class AppointmentDeclineSerializer(serializers.Serializer):
+    """Matches OpenAPI schema AppointmentReason."""
+    reason = serializers.CharField(required=True, min_length=5)
+
+
+class AppointmentRescheduleSerializer(serializers.Serializer):
+    """Matches OpenAPI schema AppointmentReschedule."""
+    proposed_slot_id = serializers.UUIDField(required=True)

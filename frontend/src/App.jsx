@@ -26,6 +26,9 @@ import RegisterClient from './pages/RegisterClient.jsx'
 import RegisterLawyer from './pages/RegisterLawyer.jsx'
 import RoleSelect from './pages/RoleSelect.jsx'
 import ClientDashboard from './pages/client/ClientDashboard'
+import LawyerAppointments from './pages/lawyer/LawyerAppointments'
+import LawyerAvailability from './pages/lawyer/LawyerAvailability'
+import LawyerDashboard from './pages/lawyer/LawyerDashboard'
 
 // Saker: client portal pages that belong to later tasks
 const CLIENT_PAGES = ['find-lawyers', 'appointments', 'messages', 'my-cases', 'ai-assistant', 'payments', 'notifications']
@@ -104,7 +107,9 @@ function AppRoutes() {
         </Route>
       </Route>
       <Route element={<ProtectedRoute roles={['lawyer']} />}>
-        <Route path="/lawyer/dashboard" element={<PortalHome title="Lawyer dashboard" />} />
+        <Route path="/lawyer/dashboard" element={<LawyerDashboard />} />
+        <Route path="/lawyer/appointments" element={<LawyerAppointments />} />
+        <Route path="/lawyer/availability" element={<LawyerAvailability />} />
       </Route>
       <Route element={<ProtectedRoute roles={['admin']} />}>
         <Route path="/admin/dashboard" element={<PortalHome title="Admin dashboard" />} />
