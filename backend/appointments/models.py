@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from django.db import models
 from django.db.models import ExpressionWrapper, Q
+from django.utils import timezone
 
 from accounts.models import ClientProfile, User
 from core.ids import uuid7
@@ -242,3 +243,81 @@ class ConsultationSession(models.Model):
         if self.started_at and self.ended_at:
             return int((self.ended_at - self.started_at).total_seconds())
         return None
+
+
+class MessageType(models.TextChoices):
+    """Matches PostgreSQL enum lawaid.message_type."""
+    TEXT = 'text', 'Text'
+    FILE = 'file', 'File'
+    SYSTEM = 'system', 'System'
+
+
+class Conversation(models.Model):
+    """
+    Maps onto 'conversations' in db/schema.sql (SYS-85).
+
+    `uq_conv_pair_case` allows one row per client + lawyer + case. LawAid opens one
+    conversation per client-lawyer pair (case_id NULL); see messaging_services.py.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    client = models.ForeignKey(
+        ClientProfile,
+        on_delete=models.CASCADE,
+        db_column='client_id',
+        related_name='conversations',
+    )
+    lawyer = models.ForeignKey(
+        LawyerProfile,
+        on_delete=models.CASCADE,
+        db_column='lawyer_id',
+        related_name='conversations',
+    )
+    # cases.models is currently empty; same approach as Appointment.case_id.
+    case_id = models.UUIDField(null=True, blank=True, db_column='case_id')
+    appointment = models.ForeignKey(
+        Appointment,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_column='appointment_id',
+        related_name='conversations',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    # Maintained by trg_message_touch on PostgreSQL.
+    last_message_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'conversations'
+        managed = False
+        verbose_name = 'Conversation'
+        verbose_name_plural = 'Conversations'
+
+
+class Message(models.Model):
+    """Maps onto 'messages' in db/schema.sql (SYS-85)."""
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    conversation = models.ForeignKey(
+        Conversation,
+        on_delete=models.CASCADE,
+        db_column='conversation_id',
+        related_name='messages',
+    )
+    sender = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        db_column='sender_id',
+        related_name='sent_messages',
+    )
+    msg_type = models.CharField(max_length=10, choices=MessageType.choices, default=MessageType.TEXT)
+    body = models.TextField(null=True, blank=True)
+    attachment_url = models.TextField(null=True, blank=True)
+    attachment_name = models.TextField(null=True, blank=True)
+    sent_at = models.DateTimeField(default=timezone.now)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'messages'
+        managed = False
+        ordering = ['sent_at', 'id']
+        verbose_name = 'Message'
+        verbose_name_plural = 'Messages'
