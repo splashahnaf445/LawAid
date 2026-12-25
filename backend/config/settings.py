@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'payments.apps.PaymentsConfig',
     'reviews.apps.ReviewsConfig',
     'ai_assistant.apps.AiAssistantConfig',
+    'notifications.apps.NotificationsConfig',
     'platform.apps.PlatformConfig',
 ]
 
