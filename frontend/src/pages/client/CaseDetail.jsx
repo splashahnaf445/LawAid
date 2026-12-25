@@ -5,17 +5,22 @@ import {
   Building2,
   CalendarClock,
   Clock,
+  Download,
   FileText,
   Gavel,
   MessageSquareText,
   Scale,
+  Upload,
   UserCheck,
 } from "lucide-react";
 import {
   CASE_STATUS_LABELS,
+  DOCUMENT_ACCEPT,
+  DOCUMENT_MAX_MB,
   DOCUMENT_STATUS_LABELS,
   HEARING_STATUS_LABELS,
   URGENCY_LABELS,
+  downloadCaseDocument,
   formatDhakaDate,
   formatDhakaDateTime,
   formatFileSize,
@@ -23,6 +28,7 @@ import {
   getCaseDocuments,
   getCaseHearings,
   getCaseUpdates,
+  uploadCaseDocument,
 } from "../../api/cases";
 import "./myCases.css";
 
@@ -31,6 +37,153 @@ const TABS = [
   { key: "documents", label: "Documents", Icon: FileText },
   { key: "updates", label: "Updates", Icon: MessageSquareText },
 ];
+
+const DOCUMENT_CATEGORIES = [
+  "Plaint",
+  "Written Statement",
+  "Affidavit",
+  "Exhibit",
+  "Court Order",
+  "Identity Document",
+  "Miscellaneous",
+];
+
+/** Upload form for the Documents tab, shared with the lawyer's case page (SYS-36). */
+export function DocumentUploadForm({ caseId, onUploaded, onCancel }) {
+  const [file, setFile] = useState(null);
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setFieldErrors({});
+    if (file.size > DOCUMENT_MAX_MB * 1024 * 1024) {
+      setFieldErrors({ file: `The file is too large. The maximum size is ${DOCUMENT_MAX_MB} MB.` });
+      return;
+    }
+    setUploading(true);
+    try {
+      await uploadCaseDocument(caseId, { file, title: title.trim(), category: category.trim() });
+    } catch (err) {
+      const data = err.response?.data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        setFieldErrors(data);
+        setError(data.detail ? String(data.detail) : "Please review the highlighted fields.");
+      } else {
+        setError("Could not upload the document. Please try again.");
+      }
+      setUploading(false);
+      return;
+    }
+    await onUploaded();
+  };
+
+  const fieldError = (key) => {
+    const value = fieldErrors[key];
+    const message = Array.isArray(value) ? value[0] : value;
+    return message ? <span className="case-upload-error">{message}</span> : null;
+  };
+
+  return (
+    <form className="case-upload" onSubmit={handleSubmit} aria-label="Upload document">
+      <h3>Upload document</h3>
+      {error && (
+        <div role="alert" className="cases-alert">
+          <span>{error}</span>
+        </div>
+      )}
+      <div className="case-upload-grid">
+        <div className="case-upload-field case-upload-field--full">
+          <label htmlFor="doc-file">File *</label>
+          <input
+            id="doc-file"
+            type="file"
+            accept={DOCUMENT_ACCEPT}
+            onChange={(e) => {
+              setFile(e.target.files[0] || null);
+              setFieldErrors((prev) => ({ ...prev, file: undefined }));
+            }}
+            required
+          />
+          <small>PDF, JPG, PNG or DOCX, up to {DOCUMENT_MAX_MB} MB. Files are stored encrypted.</small>
+          {fieldError("file")}
+        </div>
+        <div className="case-upload-field">
+          <label htmlFor="doc-category">Document type *</label>
+          <input
+            id="doc-category"
+            type="text"
+            list="doc-category-list"
+            placeholder="e.g. Affidavit"
+            maxLength={100}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            required
+          />
+          <datalist id="doc-category-list">
+            {DOCUMENT_CATEGORIES.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+          {fieldError("category")}
+        </div>
+        <div className="case-upload-field">
+          <label htmlFor="doc-title">Title (optional)</label>
+          <input
+            id="doc-title"
+            type="text"
+            placeholder="Uses the file name if left empty"
+            maxLength={255}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          {fieldError("title")}
+        </div>
+      </div>
+      <div className="case-upload-actions">
+        <button type="button" className="cases-btn" onClick={onCancel} disabled={uploading}>
+          Cancel
+        </button>
+        <button type="submit" className="cases-btn cases-btn-primary" disabled={uploading}>
+          <Upload size={15} /> {uploading ? "Uploading..." : "Upload"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Download button for one document row, shared with the lawyer's case page (SYS-36). */
+export function DocumentDownloadButton({ caseId, doc, onError }) {
+  const [busy, setBusy] = useState(false);
+
+  const handleClick = async () => {
+    setBusy(true);
+    onError("");
+    try {
+      await downloadCaseDocument(caseId, doc);
+    } catch (err) {
+      onError(`${doc.title}: ${err.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="cases-btn case-doc-btn"
+      onClick={handleClick}
+      disabled={busy}
+      aria-label={`Download ${doc.title}`}
+    >
+      <Download size={14} /> {busy ? "Downloading..." : "Download"}
+    </button>
+  );
+}
 
 export default function CaseDetail() {
   const { id } = useParams();
@@ -42,6 +195,9 @@ export default function CaseDetail() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState("");
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [docError, setDocError] = useState("");
+  const [docSuccess, setDocSuccess] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,6 +230,16 @@ export default function CaseDetail() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const handleUploaded = async () => {
+    try {
+      setDocuments(await getCaseDocuments(id));
+      setDocSuccess("Document uploaded. Your lawyer has been notified.");
+    } catch {
+      setDocError("Document uploaded, but the list could not be refreshed. Please reload the page.");
+    }
+    setUploadOpen(false);
+  };
 
   if (loading) {
     return (
@@ -285,6 +451,37 @@ export default function CaseDetail() {
 
       {tab === "documents" && (
         <section role="tabpanel" aria-label="Documents">
+          {docError && (
+            <div role="alert" className="cases-alert">
+              <span>{docError}</span>
+            </div>
+          )}
+          {docSuccess && (
+            <div role="status" className="case-doc-success">
+              {docSuccess}
+            </div>
+          )}
+          {uploadOpen ? (
+            <DocumentUploadForm
+              caseId={id}
+              onUploaded={handleUploaded}
+              onCancel={() => setUploadOpen(false)}
+            />
+          ) : (
+            <div className="case-doc-actions">
+              <button
+                type="button"
+                className="cases-btn cases-btn-primary"
+                onClick={() => {
+                  setDocError("");
+                  setDocSuccess("");
+                  setUploadOpen(true);
+                }}
+              >
+                <Upload size={15} /> Upload document
+              </button>
+            </div>
+          )}
           {documents.length === 0 ? (
             <div className="cases-state">
               <FileText size={28} color="#8fa1c2" />
@@ -313,18 +510,24 @@ export default function CaseDetail() {
                           {doc.page_count ? ` · ${doc.page_count} pages` : ""}
                           {doc.filed_by_party ? ` · ${doc.filed_by_party}` : ""}
                         </div>
+                        <div style={{ fontSize: 12, color: "var(--mut)", marginTop: 2 }}>
+                          Uploaded by {doc.uploaded_by_name}
+                        </div>
                       </td>
                       <td>{doc.category || "—"}</td>
                       <td>
                         <span className={`case-badge case-badge--${doc.status}`}>
                           {DOCUMENT_STATUS_LABELS[doc.status] || doc.status}
                         </span>
+                        {doc.review_note && (
+                          <div className="case-doc-note">{doc.review_note}</div>
+                        )}
                       </td>
                       <td style={{ whiteSpace: "nowrap" }}>
                         {formatDhakaDate(doc.uploaded_at)}
                       </td>
                       <td>
-                        <span className="case-doc-soon">Download coming soon</span>
+                        <DocumentDownloadButton caseId={id} doc={doc} onError={setDocError} />
                       </td>
                     </tr>
                   ))}

@@ -1,6 +1,6 @@
 """
 Views for the cases app (SYS-91 foundation, SYS-34 lawyer CRUD, SYS-35 hearings,
-SYS-37 status changes and timeline updates).
+SYS-37 status changes and timeline updates, SYS-36 documents).
 
 Endpoints (routed under /api/v1/ in config/urls.py):
   GET   /api/v1/cases/                      - my cases (client, lawyer, or team member) with next_hearing_at
@@ -10,7 +10,10 @@ Endpoints (routed under /api/v1/ in config/urls.py):
   GET   /api/v1/cases/<case_id>/hearings/   - hearings of that case (ordered by hearing_at)
   POST  /api/v1/cases/<case_id>/hearings/   - add a hearing (case's lawyer only)
   PATCH /api/v1/cases/<case_id>/hearings/<hearing_id>/ - edit a hearing (case's lawyer only)
-  GET   /api/v1/cases/<case_id>/documents/  - document metadata of that case (no file_url / download)
+  GET   /api/v1/cases/<case_id>/documents/  - document metadata of that case (never file_url)
+  POST  /api/v1/cases/<case_id>/documents/  - upload a document (case's client or lawyer, multipart)
+  GET   /api/v1/cases/<case_id>/documents/<document_id>/download/ - decrypted file (case members)
+  POST  /api/v1/cases/<case_id>/documents/<document_id>/verify/   - verify or reject (case's lawyer only)
   GET   /api/v1/cases/<case_id>/updates/    - timeline updates (clients see only client-visible ones)
   POST  /api/v1/cases/<case_id>/updates/    - add a timeline update (case's lawyer only)
   POST  /api/v1/cases/<case_id>/status/     - change the case status (case's lawyer only)
@@ -18,19 +21,25 @@ Endpoints (routed under /api/v1/ in config/urls.py):
 """
 from django.db import transaction
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.http import content_disposition_header
 from rest_framework import permissions, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import ClientProfile, UserRole
 from appointments.models import Appointment
+from . import document_storage
 from .models import Case, CaseDocument, CaseHearing, CaseStatus, CaseUpdate
 from .serializers import (
     CaseCreateSerializer,
+    CaseDocumentReviewSerializer,
     CaseDocumentSerializer,
+    CaseDocumentUploadSerializer,
     CaseHearingSerializer,
     CaseHearingWriteSerializer,
     CasePatchSerializer,
@@ -42,12 +51,14 @@ from .serializers import (
 from .services import (
     cases_queryset_for_user,
     change_case_status,
+    create_case_document,
     create_case_with_unique_no,
     create_hearing,
     post_case_update,
     require_lawyer_profile,
     update_hearing,
     user_can_see_internal_updates,
+    verify_case_document,
 )
 
 
@@ -194,13 +205,81 @@ class CaseHearingDetailView(APIView):
 
 
 class CaseDocumentListView(APIView):
-    """GET /api/v1/cases/<uuid:case_id>/documents/ - document metadata (no download/file_url)."""
+    """
+    GET  /api/v1/cases/<uuid:case_id>/documents/ - document metadata (never file_url)
+    POST /api/v1/cases/<uuid:case_id>/documents/ - upload (case's client or lawyer only)
+    """
     permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
 
     def get(self, request, case_id, *args, **kwargs):
         case = _get_scoped_case(request.user, case_id)
-        docs = CaseDocument.objects.filter(case_id=case.id).order_by('-uploaded_at')
+        docs = CaseDocument.objects.select_related('uploaded_by').filter(case_id=case.id).order_by('-uploaded_at')
         return Response(CaseDocumentSerializer(docs, many=True).data, status=status.HTTP_200_OK)
+
+    def post(self, request, case_id, *args, **kwargs):
+        case = _get_scoped_case(request.user, case_id)
+        if request.user.id not in (case.client_id, case.lawyer_id):
+            raise PermissionDenied("Only the case's client or lawyer can upload documents.")
+        serializer = CaseDocumentUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        document = create_case_document(case, request.user, **serializer.validated_data)
+        return Response(CaseDocumentSerializer(document).data, status=status.HTTP_201_CREATED)
+
+
+class CaseDocumentDownloadView(APIView):
+    """
+    GET /api/v1/cases/<uuid:case_id>/documents/<uuid:document_id>/download/
+
+    Decrypts in memory and returns the file to members of the case. There is no
+    public URL, and the response must not be cached.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, case_id, document_id, *args, **kwargs):
+        case = _get_scoped_case(request.user, case_id)
+        document = get_object_or_404(CaseDocument, pk=document_id, case_id=case.id)
+        try:
+            content = document_storage.read(document)
+        except FileNotFoundError:
+            return Response(
+                {'detail': 'The file for this document is not on the server.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        except ValueError:
+            return Response(
+                {'detail': 'Could not decrypt: the file is damaged or the encryption key has changed.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        response = HttpResponse(content, content_type=document.mime_type or 'application/octet-stream')
+        response['Content-Disposition'] = content_disposition_header(
+            True, document_storage.original_filename(document)
+        )
+        response['Cache-Control'] = 'no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+
+class CaseDocumentVerifyView(APIView):
+    """POST /api/v1/cases/<uuid:case_id>/documents/<uuid:document_id>/verify/ - case's lawyer only."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, case_id, document_id, *args, **kwargs):
+        case = _lock_case_for_lawyer_write(request.user, case_id, 'verify or reject documents')
+        document = get_object_or_404(
+            CaseDocument.objects.select_related('uploaded_by'), pk=document_id, case_id=case.id
+        )
+        document.case = case
+        serializer = CaseDocumentReviewSerializer(document, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        verify_case_document(
+            document,
+            request.user,
+            status=serializer.validated_data['status'],
+            review_note=serializer.validated_data.get('note'),
+        )
+        return Response(CaseDocumentSerializer(document).data, status=status.HTTP_200_OK)
 
 
 class CaseUpdateListView(APIView):

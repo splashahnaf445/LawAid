@@ -150,6 +150,50 @@ export async function createCaseUpdate(caseId, payload) {
   return data;
 }
 
+export const DOCUMENT_ACCEPT = ".pdf,.jpg,.jpeg,.png,.docx";
+export const DOCUMENT_MAX_MB = 10;
+
+export async function uploadCaseDocument(caseId, { file, title, category }) {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("title", title);
+  body.append("category", category);
+  const { data } = await api.post(`/v1/cases/${caseId}/documents/`, body);
+  return data;
+}
+
+export async function reviewCaseDocument(caseId, documentId, payload) {
+  const { data } = await api.post(`/v1/cases/${caseId}/documents/${documentId}/verify/`, payload);
+  return data;
+}
+
+/** The endpoint needs the access token, so fetch the file and save it instead of linking to it. */
+export async function downloadCaseDocument(caseId, doc) {
+  let data;
+  try {
+    ({ data } = await api.get(`/v1/cases/${caseId}/documents/${doc.id}/download/`, {
+      responseType: "blob",
+    }));
+  } catch (err) {
+    // With responseType "blob" the JSON error body arrives as a Blob too.
+    let detail = "";
+    try {
+      detail = JSON.parse(await err.response.data.text()).detail;
+    } catch {
+      // no readable error body
+    }
+    throw new Error(detail || "Could not download the document. Please try again.");
+  }
+  const url = URL.createObjectURL(data);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = doc.file_name || doc.title;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** ISO datetime -> "YYYY-MM-DDTHH:mm" in Asia/Dhaka, for <input type="datetime-local">. */
 export function toDhakaInputValue(value) {
   if (!value) return "";

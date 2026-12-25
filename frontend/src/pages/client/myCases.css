@@ -473,16 +473,89 @@
   border-bottom: none;
 }
 
-.case-doc-soon {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* Document upload and download (SYS-36), also used on the lawyer's case page */
+.case-doc-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 14px;
+}
+
+.case-doc-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.case-doc-note {
+  margin-top: 6px;
+  max-width: 260px;
   font-size: 12px;
   color: var(--mut);
-  padding: 5px 10px;
-  border: 1px dashed var(--line);
-  border-radius: 8px;
-  white-space: nowrap;
+  white-space: pre-line;
+}
+
+.case-doc-success {
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  background: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+  margin-bottom: 18px;
+  font-size: 14px;
+}
+
+.case-upload {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 24px;
+  margin-bottom: 22px;
+}
+
+.case-upload h3 {
+  margin: 0 0 16px;
+  font-size: 17px;
+  color: var(--tx);
+}
+
+.case-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.case-upload-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.case-upload-field--full {
+  grid-column: 1 / -1;
+}
+
+.case-upload-field label {
+  font-weight: 600;
+  color: var(--tx);
+}
+
+.case-upload-field small {
+  color: var(--mut);
+  font-size: 12px;
+}
+
+.case-upload-error {
+  color: #f87171;
+  font-size: 12px;
+}
+
+.case-upload-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 20px;
 }
 
 .case-update-card {

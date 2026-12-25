@@ -2740,7 +2740,7 @@ paths:
       summary: List document metadata of a case
       description: |
         Returns metadata only, newest `uploaded_at` first. Private `file_url` is never
-        returned, and file upload/download are tracked in SYS-36. Non-members receive
+        returned; use the download endpoint for the file. Non-members receive
         `404 Not Found`.
 
         **Roles:** the case's client, lawyer, or team member.
@@ -2764,6 +2764,137 @@ paths:
                   $ref: '#/components/schemas/CaseDocument'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Cases]
+      summary: Upload a case document
+      description: |
+        PDF, JPG, PNG or DOCX, at most 10 MB by default (`CASE_DOCUMENT_MAX_MB`). Both the
+        extension and the real content are checked. The file is stored encrypted (NFR-1) and
+        starts as `pending_review`. `uploaded_by` is always the authenticated user. The other
+        party (client or lawyer) gets an in-app notification.
+
+        **Roles:** the case's client or lawyer (team members receive `403`, anyone else `404`).
+      operationId: uploadCaseDocumentV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-36
+      x-branch: feature/SYS-36-case-documents
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CaseDocumentUpload'
+      responses:
+        '201':
+          description: Uploaded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseDocument'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/cases/{case_id}/documents/{case_document_id}/download/:
+    get:
+      tags: [Cases]
+      summary: Download a case document
+      description: |
+        The decrypted file with its original name, sent as an attachment with
+        `Cache-Control: no-store`. There is no public URL. Also `404` when the stored file is
+        missing, which is the case for the documents in `db/seed.sql`.
+
+        **Roles:** the case's client, lawyer, or team member (anyone else receives `404`).
+      operationId: downloadCaseDocumentV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-36
+      x-branch: feature/SYS-36-case-documents
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/CaseDocumentId'
+      responses:
+        '200':
+          description: The file, with the document's own content type.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: attachment; filename="Plaint.pdf"
+            Cache-Control:
+              schema:
+                type: string
+              example: no-store
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          description: The file is damaged or the encryption key has changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+
+  /api/v1/cases/{case_id}/documents/{case_document_id}/verify/:
+    post:
+      tags: [Cases]
+      summary: Verify or reject a case document
+      description: |
+        `verified_by` and `verified_at` are set by the server for both results and mean
+        "reviewed by" and "reviewed at". `note` is saved as `review_note`, replaces any earlier
+        note, and is visible to the client. A decision can be changed later; sending the
+        current status returns `400`.
+
+        **Roles:** the case's lawyer (its client and team members receive `403`, anyone else `404`).
+      operationId: verifyCaseDocumentV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-36
+      x-branch: feature/SYS-36-case-documents
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+        - $ref: '#/components/parameters/CaseDocumentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseDocumentReview'
+      responses:
+        '200':
+          description: The reviewed document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseDocument'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -6454,8 +6585,13 @@ components:
         uploaded_by:
           type: string
           format: uuid
+        uploaded_by_name:
+          type: string
         title:
           type: string
+        file_name:
+          type: string
+          description: Original name of the uploaded file.
         category:
           type: string
         filed_by_party:
@@ -6492,7 +6628,9 @@ components:
         id: e2000000-0000-7000-8000-000000000001
         case_id: e0000000-0000-7000-8000-000000000001
         uploaded_by: a0000000-0000-7000-8000-000000000015
+        uploaded_by_name: Rezwana Karim
         title: Counter-affidavit (primary)
+        file_name: counter-affidavit.pdf
         category: Affidavit
         filed_by_party: Petitioner
         mime_type: application/pdf
@@ -6504,20 +6642,39 @@ components:
         review_note: null
         is_encrypted: true
         uploaded_at: '2026-11-19T16:30:00+06:00'
+    CaseDocumentReview:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [verified, rejected]
+        note:
+          type: string
+          maxLength: 2000
+          nullable: true
+      example:
+        status: rejected
+        note: Page 3 is not readable. Please upload it again.
     CaseDocumentUpload:
       type: object
-      required: [file, title, category]
+      required: [file, category]
       properties:
         file:
           type: string
           format: binary
+          description: PDF, JPG, PNG or DOCX.
         title:
           type: string
+          maxLength: 255
+          description: Defaults to the file name.
         category:
           type: string
+          maxLength: 100
           description: Plaint, Written Statement, Affidavit, Exhibit ...
         filed_by_party:
           type: string
+          maxLength: 255
 
     Payment:
       type: object

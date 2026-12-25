@@ -159,6 +159,10 @@ if not DOCUMENT_ENCRYPTION_KEY:
         from django.core.exceptions import ImproperlyConfigured
         raise ImproperlyConfigured('DOCUMENT_ENCRYPTION_KEY must be set when DEBUG is off.')
 
+# Case documents (SYS-36): private folder for the encrypted files, never served as static/media.
+CASE_DOCUMENTS_DIR = os.getenv('CASE_DOCUMENTS_DIR') or os.path.join(BASE_DIR, 'storage', 'case_documents')
+CASE_DOCUMENT_MAX_MB = int(os.getenv('CASE_DOCUMENT_MAX_MB') or 10)
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
