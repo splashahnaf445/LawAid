@@ -34,13 +34,24 @@ from .models import (
 )
 from .serializers import (
     AppointmentCreateSerializer,
+    AppointmentDeclineSerializer,
+    AppointmentRescheduleSerializer,
     AppointmentSerializer,
     AvailabilitySlotCreateSerializer,
     AvailabilitySlotSerializer,
+    LawyerAppointmentSerializer,
     WeeklySlotPatternSerializer,
 )
 
 from .services import release_expired_holds
+from .state_machine import (
+    InvalidTransitionError,
+    SYSTEM_ACTOR,
+    TRANSITIONS,
+    initial_status_for_booking,
+    set_pg_actor,
+    transition,
+)
 
 DEFAULT_HOLD_MINUTES = 15
 
@@ -74,9 +85,7 @@ def _appointments_queryset_for_user(user):
 
 def _set_pg_actor(user_id):
     """Set transaction-local lawaid.user_id so DB triggers record changed_by."""
-    if connection.vendor == 'postgresql':
-        with connection.cursor() as cur:
-            cur.execute("SELECT set_config('lawaid.user_id', %s, true)", [str(user_id)])
+    set_pg_actor(user_id)
 
 
 def _require_lawyer_profile(user, *, require_verified: bool = False):
@@ -468,14 +477,14 @@ class AppointmentListCreateView(APIView):
                     )
 
                 # Server-controlled fee and initial status (never taken from request body).
-                if lawyer.offers_free_session or lawyer.consultation_fee == 0:
+                is_free = bool(lawyer.offers_free_session or lawyer.consultation_fee == 0)
+                initial_status = initial_status_for_booking(is_free=is_free)
+                if is_free:
                     fee_amount = Decimal('0.00')
-                    initial_status = AppointmentStatus.AWAITING_LAWYER
                     hold_expires_at = None
                 else:
                     hold_minutes = int(getattr(settings, 'APPOINTMENT_HOLD_MINUTES', DEFAULT_HOLD_MINUTES))
                     fee_amount = lawyer.consultation_fee
-                    initial_status = AppointmentStatus.SLOT_RESERVED
                     hold_expires_at = timezone.now() + timedelta(minutes=hold_minutes)
 
                 _set_pg_actor(user.id)
@@ -544,4 +553,330 @@ class AppointmentDetailView(APIView):
     def get(self, request, pk, *args, **kwargs):
         queryset = _appointments_queryset_for_user(request.user)
         appointment = get_object_or_404(queryset, pk=pk)
+        return Response(AppointmentSerializer(appointment).data, status=status.HTTP_200_OK)
+
+
+# ---------------------------------------------------------------------------
+# Lawyer Booking Actions (SYS-29, SRS FR-13)
+# ---------------------------------------------------------------------------
+
+def _has_succeeded_payment(appointment: Appointment) -> bool:
+    """Return True if the appointment has a succeeded payment row in PostgreSQL."""
+    if connection.vendor == 'postgresql':
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM payments WHERE appointment_id = %s AND status = 'succeeded' LIMIT 1",
+                [str(appointment.id)],
+            )
+            return cur.fetchone() is not None
+    return False
+
+
+class LawyerMyAppointmentsView(APIView):
+    """
+    GET /api/v1/lawyers/me/appointments/
+
+    Returns the logged-in lawyer's incoming booking requests and upcoming/past
+    appointments, prioritizing actionable requests (`awaiting_lawyer`, `rescheduled`).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        lawyer, err = _require_lawyer_profile(request.user, require_verified=False)
+        if err is not None:
+            return err
+
+        qs = Appointment.objects.select_related(
+            'client__user', 'lawyer', 'slot', 'proposed_slot', 'practice_area'
+        ).filter(lawyer_id=lawyer.user_id)
+
+        status_param = request.query_params.get('status')
+        if status_param:
+            if status_param not in AppointmentStatus.values:
+                return Response(
+                    {'status': [f"Invalid status. Must be one of: {', '.join(AppointmentStatus.values)}."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            qs = qs.filter(status=status_param)
+
+        qs = qs.annotate(
+            _priority=Case(
+                When(status=AppointmentStatus.AWAITING_LAWYER, then=Value(0)),
+                When(status=AppointmentStatus.RESCHEDULED, then=Value(1)),
+                When(status=AppointmentStatus.CONFIRMED, then=Value(2)),
+                default=Value(3),
+                output_field=IntegerField(),
+            )
+        ).order_by('_priority', 'scheduled_start')
+
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response(LawyerAppointmentSerializer(page, many=True).data)
+
+
+class AcceptAppointmentView(APIView):
+    """
+    POST /api/v1/appointments/<pk>/accept/
+
+    Lawyer accepts an `awaiting_lawyer` booking -> `confirmed`.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk, *args, **kwargs):
+        lawyer, err = _require_lawyer_profile(request.user, require_verified=False)
+        if err is not None:
+            return err
+
+        with transaction.atomic():
+            appointment = (
+                Appointment.objects.select_for_update()
+                .filter(pk=pk, lawyer_id=lawyer.user_id)
+                .first()
+            )
+            if appointment is None:
+                return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+            transition(
+                appointment,
+                AppointmentStatus.CONFIRMED,
+                request.user,
+                note='Lawyer accepted booking.',
+            )
+            appointment.refresh_from_db()
+
+        return Response(AppointmentSerializer(appointment).data, status=status.HTTP_200_OK)
+
+
+class DeclineAppointmentView(APIView):
+    """
+    POST /api/v1/appointments/<pk>/decline/
+
+    Body: { "reason": "..." }
+    Transitions `awaiting_lawyer` -> `declined` (freeing the slot via DB trigger).
+    If the appointment was paid (succeeded payment or fee_amount > 0), also
+    transitions `declined` -> `refunded` to mark it for refund handling by payments.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk, *args, **kwargs):
+        lawyer, err = _require_lawyer_profile(request.user, require_verified=False)
+        if err is not None:
+            return err
+
+        serializer = AppointmentDeclineSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reason = serializer.validated_data['reason'].strip()
+
+        with transaction.atomic():
+            appointment = (
+                Appointment.objects.select_for_update()
+                .filter(pk=pk, lawyer_id=lawyer.user_id)
+                .first()
+            )
+            if appointment is None:
+                return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+            was_paid = _has_succeeded_payment(appointment) or (
+                appointment.fee_amount is not None and appointment.fee_amount > 0
+            )
+            old_slot_id = appointment.slot_id
+
+            transition(
+                appointment,
+                AppointmentStatus.DECLINED,
+                request.user,
+                note=reason,
+                extra_fields={
+                    'cancel_reason': reason,
+                    'cancelled_by': request.user,
+                },
+            )
+
+            if was_paid:
+                transition(
+                    appointment,
+                    AppointmentStatus.REFUNDED,
+                    SYSTEM_ACTOR,
+                    note='Marked for refund after lawyer decline (gateway refund handled by payments module).',
+                )
+
+            if connection.vendor != 'postgresql' and old_slot_id is not None:
+                AvailabilitySlot.objects.filter(id=old_slot_id).update(is_booked=False)
+
+            appointment.refresh_from_db()
+
+        return Response(AppointmentSerializer(appointment).data, status=status.HTTP_200_OK)
+
+
+class RescheduleAppointmentView(APIView):
+    """
+    POST /api/v1/appointments/<pk>/reschedule/
+
+    Body: { "proposed_slot_id": "<uuid>" }
+    Lawyer proposes one of their own free future slots -> `rescheduled`.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk, *args, **kwargs):
+        lawyer, err = _require_lawyer_profile(request.user, require_verified=False)
+        if err is not None:
+            return err
+
+        serializer = AppointmentRescheduleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        proposed_slot_id = serializer.validated_data['proposed_slot_id']
+
+        with transaction.atomic():
+            appointment = (
+                Appointment.objects.select_for_update()
+                .filter(pk=pk, lawyer_id=lawyer.user_id)
+                .first()
+            )
+            if appointment is None:
+                return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+            if AppointmentStatus.RESCHEDULED not in TRANSITIONS.get(appointment.status, {}):
+                raise InvalidTransitionError(
+                    f"Cannot transition appointment from '{appointment.status}' to 'rescheduled'."
+                )
+
+            proposed_slot = (
+                AvailabilitySlot.objects.select_for_update()
+                .filter(id=proposed_slot_id)
+                .first()
+            )
+            if proposed_slot is None:
+                return Response(
+                    {'proposed_slot_id': ['Proposed availability slot not found.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if proposed_slot.lawyer_id != lawyer.user_id:
+                return Response(
+                    {'proposed_slot_id': ['Proposed slot must belong to you.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if proposed_slot.starts_at <= timezone.now():
+                return Response(
+                    {'proposed_slot_id': ['Proposed slot must be in the future.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if proposed_slot.id == appointment.slot_id:
+                return Response(
+                    {'proposed_slot_id': ['Proposed slot must be different from the current slot.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            active_on_proposed = (
+                Appointment.objects.filter(slot_id=proposed_slot.id)
+                .exclude(status__in=INACTIVE_SLOT_STATUSES)
+                .exists()
+            )
+            if proposed_slot.is_booked or active_on_proposed:
+                return Response(
+                    {'proposed_slot_id': ['Proposed slot is already booked.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            transition(
+                appointment,
+                AppointmentStatus.RESCHEDULED,
+                request.user,
+                note=f'Proposed reschedule to slot {proposed_slot.id}.',
+                extra_fields={'proposed_slot': proposed_slot},
+            )
+            appointment.refresh_from_db()
+
+        return Response(AppointmentSerializer(appointment).data, status=status.HTTP_200_OK)
+
+
+class AcceptRescheduleView(APIView):
+    """
+    POST /api/v1/appointments/<pk>/reschedule/accept/
+
+    Client accepts the lawyer's proposed slot: moves `proposed_slot_id` to `slot_id`
+    (old slot freed, new slot booked via `trg_appt_slot_sync`) and transitions
+    `rescheduled` -> `confirmed`.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk, *args, **kwargs):
+        user = request.user
+        if getattr(user, 'role', None) != UserRole.CLIENT:
+            return Response(
+                {'detail': 'Only clients can accept a rescheduled slot.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        try:
+            with transaction.atomic():
+                appointment = (
+                    Appointment.objects.select_for_update()
+                    .filter(pk=pk, client_id=user.id)
+                    .first()
+                )
+                if appointment is None:
+                    return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+                if AppointmentStatus.CONFIRMED not in TRANSITIONS.get(appointment.status, {}):
+                    raise InvalidTransitionError(
+                        f"Cannot transition appointment from '{appointment.status}' to 'confirmed'."
+                    )
+                if appointment.proposed_slot_id is None:
+                    return Response(
+                        {'detail': 'No proposed reschedule slot is set for this appointment.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                old_slot_id = appointment.slot_id
+                new_slot = (
+                    AvailabilitySlot.objects.select_for_update()
+                    .filter(id=appointment.proposed_slot_id)
+                    .first()
+                )
+                if new_slot is None:
+                    return Response(
+                        {'detail': 'Proposed slot no longer exists.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if new_slot.starts_at <= timezone.now():
+                    return Response(
+                        {'detail': 'Proposed slot is in the past.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                taken = (
+                    Appointment.objects.filter(slot_id=new_slot.id)
+                    .exclude(id=appointment.id)
+                    .exclude(status__in=INACTIVE_SLOT_STATUSES)
+                    .exists()
+                )
+                if new_slot.is_booked or taken:
+                    return Response(
+                        {'detail': 'Proposed slot is no longer available.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                transition(
+                    appointment,
+                    AppointmentStatus.CONFIRMED,
+                    user,
+                    note='Client accepted proposed reschedule slot.',
+                    extra_fields={
+                        'slot': new_slot,
+                        'proposed_slot': None,
+                        'scheduled_start': new_slot.starts_at,
+                        'scheduled_end': new_slot.ends_at,
+                    },
+                )
+
+                if connection.vendor != 'postgresql':
+                    if old_slot_id is not None:
+                        AvailabilitySlot.objects.filter(id=old_slot_id).update(is_booked=False)
+                    AvailabilitySlot.objects.filter(id=new_slot.id).update(is_booked=True)
+
+                appointment.refresh_from_db()
+        except IntegrityError:
+            return Response(
+                {'detail': 'Proposed slot is no longer available.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
         return Response(AppointmentSerializer(appointment).data, status=status.HTTP_200_OK)
