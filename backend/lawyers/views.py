@@ -21,29 +21,23 @@ from .serializers import (
 )
 
 class LawyerSearchView(APIView):
-    """
-    Public Lawyer Search and Discovery.
-    
-    SRS FR-3:
-    - Lawyers are HIDDEN from search until their verification status is 'approved'.
-    - Unverified (pending or rejected) lawyers are strictly filtered out.
-    - Verified lawyers display their official Verification Badge.
-    """
     permission_classes = [permissions.AllowAny]
 
     def get(self, request, *args, **kwargs):
-        # Base filter: strictly approved lawyers (FR-3)
-        queryset = LawyerProfile.objects.select_related('user').filter(
-            verification_status=VerificationStatus.APPROVED,
-            user__is_active=True,
-            user__deleted_at__isnull=True
-        )
-
-        # Allow platform compliance admins to inspect unverified lawyers if explicitly requested
-        include_all = request.query_params.get('all', 'false').lower() == 'true'
         user = request.user
-        if include_all and user and user.is_authenticated and (getattr(user, 'role', '') == 'admin' or user.is_staff):
-            queryset = LawyerProfile.objects.select_related('user').all()
+        is_admin = user.is_authenticated and (
+            getattr(user, 'role', '') == 'admin' or getattr(user, 'is_staff', False)
+        )
+        include_all = is_admin and request.query_params.get('all', '').lower() == 'true'
+
+        queryset = LawyerProfile.objects.select_related('user')
+        if not include_all:
+            # Public search: approved, active, not deleted (FR-3)
+            queryset = queryset.filter(
+                verification_status=VerificationStatus.APPROVED,
+                user__status=AccountStatus.ACTIVE,
+                user__deleted_at__isnull=True,
+            )
 
         query = request.query_params.get('q', '').strip()
         if query:
@@ -63,7 +57,6 @@ class LawyerSearchView(APIView):
         if specialization:
             queryset = queryset.filter(specialization__icontains=specialization)
 
-        # Filters the frontend (src/api/lawyers.js) sends: court name, practice-area slug/name.
         court = request.query_params.get('court', '').strip()
         if court:
             queryset = queryset.filter(primary_court__name__icontains=court)
@@ -78,10 +71,9 @@ class LawyerSearchView(APIView):
         serializer = LawyerSearchSerializer(queryset, many=True, context={'request': request})
         return Response({
             'count': len(serializer.data),
-            'verified_only': not (include_all and user.is_authenticated and getattr(user, 'role', '') == 'admin'),
-            'results': serializer.data
+            'verified_only': not include_all,
+            'results': serializer.data,
         })
-
 
 class LawyerProfileDetailView(APIView):
     """
@@ -275,9 +267,14 @@ class AdminDocumentDecryptionView(APIView):
 
         try:
             decrypted_bytes = DocumentEncryptionService.read_and_decrypt_file(doc.file_url)
-        except Exception as exc:
+        except FileNotFoundError:
             return Response(
-                {'error': f"Failed to decrypt document: {str(exc)}"}, 
+                {'error': 'The file for this document is not on the server.'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except ValueError:
+            return Response(
+                {'error': 'Could not decrypt: the file is damaged or the encryption key has changed.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -289,10 +286,6 @@ class AdminDocumentDecryptionView(APIView):
         return response
 
 
-# ---------------------------------------------------------------------------
-# Usama (SYS-18): reference data for the registration dropdowns
-# (mounted at /api/reference/ - see lawyers/reference_urls.py)
-# ---------------------------------------------------------------------------
 class _PublicList(ListAPIView):
     """Reference data for the registration dropdowns - public, unpaginated."""
 

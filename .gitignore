@@ -33,6 +33,7 @@ npm-debug.log*
 
 # ---- Editors / OS ----
 .vscode/
+.idea/workspace.xml
 .idea/
 .DS_Store
 Thumbs.db

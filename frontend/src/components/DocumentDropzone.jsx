@@ -98,8 +98,8 @@ export default function DocumentDropzone({
                 width: 44,
                 height: 44,
                 borderRadius: '10px',
-                backgroundColor: '#ecfdf5',
-                color: '#059669',
+                backgroundColor: '#34d39922',
+                color: 'var(--ok)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -147,10 +147,10 @@ export default function DocumentDropzone({
             alignItems: 'center',
             gap: '3px',
             fontSize: '0.68rem',
-            color: '#059669',
+            color: 'var(--ok)',
             fontWeight: 600,
           }}
-          title="Encrypted with Fernet AES-128-CBC + HMAC on ingest (NFR-4)"
+          title="Encrypted with Fernet AES-128-CBC + HMAC on ingest"
         >
           <Lock size={10} />
           AES Encrypted

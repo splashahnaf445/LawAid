@@ -1,159 +1,89 @@
-import React, { useState } from 'react';
-import { LogIn, Lock, Mail, AlertCircle, ShieldCheck, UserCheck } from 'lucide-react';
-import AuthShell from '../components/AuthCard';
-import FormField from '../components/FormGroup';
-import { useAuth } from '../auth/AuthContext';
-import { extractErrorMessage } from '../utils/forms';
+import { useState } from 'react'
+import { Link, Navigate, useLocation } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
+import { ROLE_HOME } from '../auth/roles'
+import AuthShell from '../components/AuthShell.jsx'
+import FormField from '../components/FormField.jsx'
+import { validateEmail } from '../utils/validators'
 
-// Integration note: Ahnaf's login page, now signing in through Saker's useAuth().login
-// (cookie-based session, the one login flow) instead of the localStorage token flow.
-export default function Login({ onLoginSuccess, onNavigate }) {
-  const { login } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+export default function Login() {
+  const { login, user, status, sessionExpired } = useAuth()
+  const location = useLocation()
+  const [values, setValues] = useState({ email: '', password: '' })
+  const [errors, setErrors] = useState({})
+  const [general, setGeneral] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!email || !password) {
-      setError('Please provide both email and password.');
-      return;
-    }
+  if (status === 'loading') return null
+  if (user) {
+    const from = location.state?.from?.pathname
+    const home = user.role === 'admin' ? '/admin/verification' : ROLE_HOME[user.role]
+    return <Navigate to={from?.startsWith(`/${user.role}/`) ? from : home} replace />
+  }
 
-    setLoading(true);
-    setError(null);
+  function update(field, value) {
+    setValues((v) => ({ ...v, [field]: value }))
+    setErrors({})
+    setGeneral('')
+  }
 
+  async function onSubmit(e) {
+    e.preventDefault()
+    const found = {}
+    if (validateEmail(values.email)) found.email = validateEmail(values.email)
+    if (!values.password) found.password = 'Enter your password.'
+    if (Object.keys(found).length) return setErrors(found)
+    setSubmitting(true)
     try {
-      const user = await login(email.trim(), password);
-      if (onLoginSuccess) {
-        onLoginSuccess(user);
-      }
+      await login(values.email.trim(), values.password)
     } catch (err) {
-      setError(extractErrorMessage(err.response?.data, 'Invalid email or password.'));
+      const res = err.response
+      if (!res) setGeneral('Cannot reach the server. Check your connection.')
+      else if (res.status === 429) setGeneral('Too many login attempts. Please wait a minute and try again.')
+      else setGeneral(res.data?.detail ?? 'Something went wrong. Please try again.')
     } finally {
-      setLoading(false);
+      setSubmitting(false)
     }
-  };
-
-  const handleDemoFill = (demoEmail, demoPassword) => {
-    setEmail(demoEmail);
-    setPassword(demoPassword);
-    setError(null);
-  };
+  }
 
   return (
-    <AuthShell
-      title="Welcome Back"
-      subtitle="Sign in to your LawAid account"
-      badgeIcon={LogIn}
-    >
-      {error && (
-        <div className="alert alert-danger" role="alert">
-          <AlertCircle size={18} />
-          <span>{error}</span>
-        </div>
-      )}
+    <AuthShell subtitle="LOG IN">
+      <h2>Welcome back</h2>
+      <small>Enter your email and password to access LawAid</small>
 
-      <form onSubmit={handleSubmit}>
-        <FormField label="Email Address" id="email" required>
-          <div style={{ position: 'relative' }}>
-            <input
-              id="email"
-              type="email"
-              className="form-control"
-              placeholder="advocate@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-        </FormField>
-
-        <FormField label="Password" id="password" required>
-          <input
-            id="password"
-            type="password"
-            className="form-control"
-            placeholder="••••••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </FormField>
-
-        <button
-          type="submit"
-          className="btn btn-primary"
-          style={{ width: '100%', marginTop: '0.75rem', padding: '0.75rem' }}
-          disabled={loading}
-        >
-          {loading ? (
-            <div className="spinner" />
-          ) : (
-            <>
-              <LogIn size={18} />
-              <span>Sign In</span>
-            </>
-          )}
+      <form onSubmit={onSubmit} noValidate>
+        {sessionExpired && !general && <div className="alert" role="status">Your session expired. Please log in again.</div>}
+        <FormField
+          id="email"
+          label="Email address"
+          type="email"
+          autoComplete="email"
+          value={values.email}
+          onChange={(e) => update('email', e.target.value)}
+          error={errors.email}
+        />
+        <FormField
+          id="password"
+          label="Password"
+          type="password"
+          autoComplete="current-password"
+          value={values.password}
+          onChange={(e) => update('password', e.target.value)}
+          error={errors.password}
+        />
+        <p className="foot" style={{ textAlign: 'right' }}>
+          <Link to="/forgot-password">Forgot password?</Link>
+        </p>
+        {general && <div className="alert" role="alert">{general}</div>}
+        <button type="submit" className="btn" disabled={submitting}>
+          {submitting ? 'Logging in…' : 'Log in'}
         </button>
       </form>
 
-      {/* Demo Credentials Section for Academic Evaluation */}
-      <div className="demo-accounts">
-        <div className="demo-title">Test Demo Accounts (Click to Fill)</div>
-        <div className="demo-buttons-grid">
-          <button
-            type="button"
-            className="btn-demo"
-            onClick={() => handleDemoFill('rahid.karim@lawaid.com.bd', 'LawAid@123')}
-          >
-            <strong>Platform Admin</strong>
-            <span className="role-tag">rahid.karim@lawaid.com.bd</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-demo"
-            onClick={() => handleDemoFill('rafiqul.islam@lawaid.com.bd', 'LawAid@123')}
-          >
-            <strong>Verified Lawyer</strong>
-            <span className="role-tag">rafiqul.islam@lawaid.com.bd</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-demo"
-            onClick={() => handleDemoFill('farhan.chowdhury@example.com', 'LawAid@123')}
-          >
-            <strong>Pending Lawyer</strong>
-            <span className="role-tag">farhan.chowdhury@... (Pending)</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-demo"
-            onClick={() => handleDemoFill('ahnaf.shahriar@example.com', 'LawAid@123')}
-          >
-            <strong>Standard Client</strong>
-            <span className="role-tag">ahnaf.shahriar@example.com</span>
-          </button>
-        </div>
-      </div>
-
-      <div style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.875rem', color: '#64748b' }}>
-        Don't have an account yet?{' '}
-        <a
-          href="#register"
-          onClick={(e) => {
-            e.preventDefault();
-            onNavigate('role-select');
-          }}
-          style={{ fontWeight: 600 }}
-        >
-          Create an Account
-        </a>
-      </div>
+      <hr />
+      <p className="foot">
+        Don't have an account? <Link to="/register">Create an account</Link>
+      </p>
     </AuthShell>
-  );
+  )
 }

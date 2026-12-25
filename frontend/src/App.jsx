@@ -1,15 +1,3 @@
-/**
- * Routes.
- *
- * Integration note (integration/merge-all):
- *  - Router, landing and registration pages: Usama (main).
- *  - Login flow, portal logins, protected areas, client dashboard: Saker
- *    (feature/LAW-12-modular-architecture). His AuthProvider / useAuth is the ONE login flow;
- *    every page that needs the signed-in user reads it from there.
- *  - Lawyer directory, admin verification queue and the generic /login page: Ahnaf
- *    (feature/lawyer-verification-and-badge). His pages navigate with onNavigate('<tab>'),
- *    mapped to routes below, and render inside `.lv` so his light styles apply only to them.
- */
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth/AuthContext'
 import ProtectedRoute from './auth/ProtectedRoute'
@@ -22,13 +10,26 @@ import Landing from './pages/Landing.jsx'
 import Lawyers from './pages/Lawyers.jsx'
 import Login from './pages/Login.jsx'
 import { ComingSoon, PortalHome } from './pages/Placeholders'
-import PortalLogin from './pages/PortalLogin'
 import RegisterClient from './pages/RegisterClient.jsx'
 import RegisterLawyer from './pages/RegisterLawyer.jsx'
-import RoleAccess from './pages/RoleAccess'
 import RoleSelect from './pages/RoleSelect.jsx'
 import ClientDashboard from './pages/client/ClientDashboard'
 import Notifications from './pages/client/Notifications'
+
+
+
+
+
+
+
+
+
+
+import LawyerAppointments from './pages/lawyer/LawyerAppointments'
+import LawyerAvailability from './pages/lawyer/LawyerAvailability'
+import LawyerDashboard from './pages/lawyer/LawyerDashboard'
+import AdminLayout from './components/AdminLayout'
+import AdminDashboard from './pages/admin/AdminDashboard'
 
 // Saker: client portal pages that belong to later tasks
 const CLIENT_PAGES = ['find-lawyers', 'appointments', 'messages', 'my-cases', 'ai-assistant', 'payments', 'notifications']
@@ -65,26 +66,11 @@ function Home() {
 
 function AppRoutes() {
   const navigate = useNavigate()
-  const { user, login } = useAuth()
+  const { user } = useAuth()
 
   const onNavigate = (tab) => {
     navigate(TAB_PATHS[tab] ?? '/')
     window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
-
-  // Ahnaf: after login, admins go to the verification queue, everyone else to the directory.
-  const handleLoginSuccess = (signedIn) => {
-    navigate(signedIn.role === 'admin' || signedIn.is_admin ? '/admin/verification' : '/lawyers')
-  }
-
-  // Ahnaf: demo "log in as admin" button on the verification page.
-  const handleLoginAsAdmin = async () => {
-    try {
-      handleLoginSuccess(await login('rahid.karim@lawaid.com.bd', 'LawAid@123'))
-    } catch {
-      alert('Could not auto-login as admin. Please sign in via the login page.')
-      navigate('/login')
-    }
   }
 
   return (
@@ -96,24 +82,20 @@ function AppRoutes() {
       <Route path="/register/client" element={<RegisterClient />} />
       <Route path="/register/lawyer" element={<RegisterLawyer />} />
 
-      {/* Saker (SYS-19): role chooser, portal logins, password reset placeholder */}
-      <Route path="/role-access" element={<RoleAccess />} />
-      <Route path="/client/login" element={<PortalLogin portal="client" />} />
-      <Route path="/lawyer/login" element={<PortalLogin portal="lawyer" />} />
-      <Route path="/admin/login" element={<PortalLogin portal="admin" />} />
-      <Route path="/forgot-password" element={<ComingSoon title="Forgot password (FR-5)" />} />
+      {/* One login page for every role; old addresses redirect to it */}
+      <Route path="/login" element={<Login />} />
+      {['/role-access', '/client/login', '/lawyer/login', '/admin/login'].map((path) => (
+        <Route key={path} path={path} element={<Navigate to="/login" replace />} />
+      ))}
+      <Route path="/forgot-password" element={<ComingSoon title="Forgot password" />} />
 
-      {/* Ahnaf (SYS-21/22): generic login, lawyer directory, admin verification queue */}
-      <Route
-        path="/login"
-        element={<VerificationLayout><Login onLoginSuccess={handleLoginSuccess} onNavigate={onNavigate} /></VerificationLayout>}
-      />
+      {/* Lawyer directory and admin verification queue */}
       <Route path="/lawyers" element={<VerificationLayout><Lawyers onNavigate={onNavigate} /></VerificationLayout>} />
       <Route
         path="/admin/verification"
         element={(
           <VerificationLayout>
-            <AdminVerification currentUser={user} onNavigate={onNavigate} onLoginAsAdmin={handleLoginAsAdmin} />
+            <AdminVerification currentUser={user} onNavigate={onNavigate} />
           </VerificationLayout>
         )}
       />
@@ -126,10 +108,17 @@ function AppRoutes() {
         </Route>
       </Route>
       <Route element={<ProtectedRoute roles={['lawyer']} />}>
-        <Route path="/lawyer/dashboard" element={<PortalHome title="Lawyer dashboard" />} />
+        <Route path="/lawyer/dashboard" element={<LawyerDashboard />} />
+        <Route path="/lawyer/appointments" element={<LawyerAppointments />} />
+        <Route path="/lawyer/availability" element={<LawyerAvailability />} />
       </Route>
       <Route element={<ProtectedRoute roles={['admin']} />}>
-        <Route path="/admin/dashboard" element={<PortalHome title="Admin dashboard" />} />
+        <Route element={<AdminLayout />}>
+          <Route path="/admin/dashboard" element={<AdminDashboard />} />
+          {['clients', 'appointments', 'payments', 'complaints', 'reviews'].map((p) => (
+            <Route key={p} path={`/admin/${p}`} element={<ComingSoon title={p} />} />
+          ))}
+        </Route>
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
