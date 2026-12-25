@@ -355,9 +355,17 @@ class CasesAPITests(TestCase):
         row = res.data['results'][0]
         self.assertEqual(row['id'], str(self.case_1.id))
         self.assertEqual(row['case_no'], 'SYS91-WP-001')
+        self.assertEqual(row['court_name'], 'SYS-91 Test High Court Division')
+        self.assertIn('Adv. One', row['lawyer_name'])
         self.assertIn('next_hearing_at', row)
         if connection.vendor == 'postgresql':
             self.assertIsNotNone(row['next_hearing_at'])
+
+        # Detail endpoint also includes display names.
+        detail_res = self.api.get(self.urls['detail'])
+        self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_res.data['court_name'], 'SYS-91 Test High Court Division')
+        self.assertIn('Adv. One', detail_res.data['lawyer_name'])
 
         # Status and search filters
         self.assertEqual(self.api.get(self.urls['list'], {'status': 'in_progress'}).data['count'], 1)
@@ -420,8 +428,17 @@ class CasesAPITests(TestCase):
 
     def test_write_methods_return_405(self):
         self.api.force_authenticate(user=self.lawyer_user_1)
-        for name, url in self.urls.items():
-            for method in ('post', 'put', 'patch', 'delete'):
+        # POST /api/v1/cases/ and PATCH /api/v1/cases/<id>/ are implemented in SYS-34.
+        disallowed = {
+            'list': ('put', 'patch', 'delete'),
+            'detail': ('post', 'put', 'delete'),
+            'hearings': ('post', 'put', 'patch', 'delete'),
+            'documents': ('post', 'put', 'patch', 'delete'),
+            'updates': ('post', 'put', 'patch', 'delete'),
+        }
+        for name, methods in disallowed.items():
+            url = self.urls[name]
+            for method in methods:
                 res = getattr(self.api, method)(url, {'title': 'nope'}, format='json')
                 self.assertEqual(
                     res.status_code,

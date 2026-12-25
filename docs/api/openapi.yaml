@@ -2383,8 +2383,7 @@ paths:
         the lawyer, or a listed `case_team_members` member. Includes `next_hearing_at`
         (maintained by PostgreSQL trigger `trg_hearing_next`).
 
-        Write operations (create/update) are tracked in SYS-34 and SYS-37 and currently
-        return `405 Method Not Allowed`.
+        Creating and editing cases is SYS-34; status changes are tracked in SYS-37.
 
         **Roles:** client, lawyer (and case team members).
       operationId: listCasesV1
@@ -2418,6 +2417,82 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Cases]
+      summary: Open a new case for an own client
+      description: |
+        Creates a case with `lawyer_id` taken from the authenticated token, initial
+        `status = open`, and a server-generated unique `case_no` (`<CODE>-<YEAR>-<4 digits>`).
+        The client must exist and have at least one appointment with this lawyer.
+        Any client-supplied `lawyer_id`, `status`, or `case_no` is ignored.
+
+        **Roles:** verified lawyer only.
+      operationId: createCaseV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-34
+      x-branch: feature/SYS-34-case-crud
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, title, category]
+              properties:
+                client_id:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                  maxLength: 500
+                category:
+                  type: string
+                  maxLength: 200
+                court_id:
+                  type: integer
+                  nullable: true
+                practice_area_id:
+                  type: integer
+                  nullable: true
+                nature_tag:
+                  type: string
+                  nullable: true
+                bench:
+                  type: string
+                  nullable: true
+                jurisdiction:
+                  type: string
+                  nullable: true
+                opposing_party:
+                  type: string
+                  nullable: true
+                narrative:
+                  type: string
+                  nullable: true
+                urgency:
+                  $ref: '#/components/schemas/CaseUrgency'
+                filed_at:
+                  type: string
+                  format: date
+                  nullable: true
+                stamp_fee_bdt:
+                  $ref: '#/components/schemas/Money'
+      responses:
+        '201':
+          description: Case created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/v1/cases/{case_id}/:
     get:
@@ -2448,6 +2523,97 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Cases]
+      summary: Edit case details
+      description: |
+        Allows the case's lawyer to edit `title`, `category`, `court_id`, `narrative`,
+        and `urgency`. `status`, `case_no`, `lawyer_id`, and `client_id` are ignored
+        and cannot be changed here (status changes belong to SYS-37).
+
+        **Roles:** the case's lawyer (clients receive `403`, other lawyers receive `404`).
+      operationId: updateCaseV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-34
+      x-branch: feature/SYS-34-case-crud
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  maxLength: 500
+                category:
+                  type: string
+                  maxLength: 200
+                court_id:
+                  type: integer
+                  nullable: true
+                narrative:
+                  type: string
+                  nullable: true
+                urgency:
+                  $ref: '#/components/schemas/CaseUrgency'
+      responses:
+        '200':
+          description: Updated case.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/lawyers/me/clients/:
+    get:
+      tags: [Cases]
+      summary: List clients this lawyer has appointments with
+      description: |
+        Returns distinct clients (`id`, `name`) who have at least one appointment with
+        the authenticated lawyer, used to populate the new-case form dropdown.
+
+        **Roles:** lawyer.
+      operationId: listMyLawyerClientsV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-34
+      x-branch: feature/SYS-34-case-crud
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      responses:
+        '200':
+          description: Clients linked to this lawyer via appointments.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id:
+                      type: string
+                      format: uuid
+                    name:
+                      type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/v1/cases/{case_id}/hearings/:
     get:
@@ -5821,6 +5987,11 @@ components:
         court_id:
           type: integer
           nullable: true
+        court_name:
+          type: string
+          nullable: true
+          description: Display name of the court (added for SYS-84).
+          x-jira: SYS-84
         bench:
           type: string
           nullable: true
@@ -5830,9 +6001,19 @@ components:
         lawyer_id:
           type: string
           format: uuid
+        lawyer_name:
+          type: string
+          nullable: true
+          description: Display name of the lawyer including honorific if present (added for SYS-84).
+          x-jira: SYS-84
         client_id:
           type: string
           format: uuid
+        client_name:
+          type: string
+          nullable: true
+          description: Display name of the client (added for SYS-34).
+          x-jira: SYS-34
         opposing_party:
           type: string
           nullable: true
@@ -5915,6 +6096,11 @@ components:
         client_id:
           type: string
           format: uuid
+        client_name:
+          type: string
+          nullable: true
+          description: Display name of the client (added for SYS-34).
+          x-jira: SYS-34
         opposing_party:
           type: string
         narrative:

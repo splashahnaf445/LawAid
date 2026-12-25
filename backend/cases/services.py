@@ -8,17 +8,104 @@ SYS-34..37 write endpoints later:
 - add_case_update(case, user, message, is_client_visible=True)
 - verify_case_document(document, user, review_note=None)
 """
+from datetime import datetime
+import re
+import secrets
+
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
+from accounts.models import UserRole
+from appointments.models import Appointment
+from lawyers.models import LawyerProfile, VerificationStatus
 from .models import (
     Case,
     CaseDocument,
+    CaseStatus,
     CaseUpdate,
     DocumentRequest,
     DocumentStatus,
 )
+
+CATEGORY_CODE_MAP = (
+    ('writ', 'CP'),
+    ('constitutional', 'CP'),
+    ('civil', 'CV'),
+    ('criminal', 'CR'),
+    ('family', 'FM'),
+    ('succession', 'FM'),
+    ('arbitration', 'AR'),
+    ('labor', 'LB'),
+    ('labour', 'LB'),
+    ('banking', 'BK'),
+    ('corporate', 'BK'),
+)
+
+
+def require_lawyer_profile(user, *, require_verified: bool = False):
+    """
+    Validate that the authenticated user is a lawyer with a LawyerProfile.
+    Returns (lawyer_profile, error_message_or_none).
+    """
+    if not user or not user.is_authenticated or getattr(user, 'role', None) != UserRole.LAWYER:
+        return None, 'Only lawyers can perform this action.'
+    lawyer = LawyerProfile.objects.filter(user_id=user.id).first()
+    if lawyer is None:
+        return None, 'Lawyer profile not found.'
+    if require_verified and lawyer.verification_status != VerificationStatus.APPROVED:
+        return None, 'Only verified lawyers can open cases.'
+    return lawyer, None
+
+
+def lawyer_has_appointment_with_client(lawyer_id, client_id) -> bool:
+    """Return True if the client has at least one appointment with this lawyer."""
+    return Appointment.objects.filter(lawyer_id=lawyer_id, client_id=client_id).exists()
+
+
+def category_code_for(category: str) -> str:
+    """Map a case category to a short uppercase code matching db/seed.sql style."""
+    lower = (category or '').strip().lower()
+    for needle, code in CATEGORY_CODE_MAP:
+        if needle in lower:
+            return code
+    letters = re.sub(r'[^A-Za-z]', '', category or '').upper()
+    return (letters[:2] or 'CS').ljust(2, 'X')
+
+
+def generate_case_no(category: str, *, year: int | None = None) -> str:
+    """Generate a case number in <CODE>-<YEAR>-<4 digits> format (e.g. CP-2026-0491)."""
+    code = category_code_for(category)
+    yr = year or timezone.localdate().year
+    digits = secrets.randbelow(10000)
+    return f"{code}-{yr}-{digits:04d}"
+
+
+def create_case_with_unique_no(*, lawyer: LawyerProfile, validated_data: dict) -> Case:
+    """
+    Create a Case with server-assigned lawyer, initial status ('open'),
+    and a unique generated case_no (retrying on collision).
+    """
+    year = datetime.now(timezone.get_current_timezone()).year
+    last_err = None
+    for _ in range(15):
+        case_no = generate_case_no(validated_data['category'], year=year)
+        try:
+            with transaction.atomic():
+                return Case.objects.create(
+                    case_no=case_no,
+                    lawyer=lawyer,
+                    status=CaseStatus.OPEN,
+                    **validated_data,
+                )
+        except IntegrityError as exc:
+            msg = str(exc).lower()
+            if 'case_no' in msg or 'unique' in msg:
+                last_err = exc
+                continue
+            raise
+    raise last_err or IntegrityError('Could not generate a unique case_no.')
 
 
 def cases_queryset_for_user(user):
@@ -29,7 +116,7 @@ def cases_queryset_for_user(user):
     if not user or not user.is_authenticated:
         return Case.objects.none()
     return (
-        Case.objects.select_related('client', 'lawyer', 'court', 'practice_area')
+        Case.objects.select_related('client', 'client__user', 'lawyer', 'lawyer__user', 'court', 'practice_area')
         .filter(
             Q(client_id=user.id)
             | Q(lawyer_id=user.id)
