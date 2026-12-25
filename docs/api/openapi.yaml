@@ -2383,7 +2383,8 @@ paths:
         the lawyer, or a listed `case_team_members` member. Includes `next_hearing_at`
         (maintained by PostgreSQL trigger `trg_hearing_next`).
 
-        Creating and editing cases is SYS-34; status changes are tracked in SYS-37.
+        Creating and editing cases is SYS-34; the status changes only through
+        `POST /api/v1/cases/{case_id}/status/` (SYS-37).
 
         **Roles:** client, lawyer (and case team members).
       operationId: listCasesV1
@@ -2529,7 +2530,7 @@ paths:
       description: |
         Allows the case's lawyer to edit `title`, `category`, `court_id`, `narrative`,
         and `urgency`. `status`, `case_no`, `lawyer_id`, and `client_id` are ignored
-        and cannot be changed here (status changes belong to SYS-37).
+        and cannot be changed here (use `POST /api/v1/cases/{case_id}/status/`).
 
         **Roles:** the case's lawyer (clients receive `403`, other lawyers receive `404`).
       operationId: updateCaseV1
@@ -2773,7 +2774,6 @@ paths:
       description: |
         Newest `created_at` first. Clients see only entries with `is_client_visible = true`;
         the case's lawyer and team members see all entries. Non-members receive `404 Not Found`.
-        Write operations are tracked in SYS-37 and currently return `405 Method Not Allowed`.
 
         **Roles:** the case's client, lawyer, or team member.
       operationId: listCaseUpdatesV1
@@ -2796,6 +2796,90 @@ paths:
                   $ref: '#/components/schemas/CaseUpdate'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Cases]
+      summary: Post a timeline update
+      description: |
+        The author is always the authenticated lawyer; any author or case in the body is ignored.
+        The client gets an in-app notification when `is_client_visible` is true.
+
+        **Roles:** the case's lawyer (its client and team members receive `403`, anyone else `404`).
+      operationId: createCaseUpdateV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-37
+      x-branch: feature/SYS-37-case-status-timeline
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseUpdateCreate'
+      responses:
+        '201':
+          description: Entry added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseUpdate'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/cases/{case_id}/status/:
+    post:
+      tags: [Cases]
+      summary: Change the case status
+      description: |
+        The only way to change the status of an existing case. Any status can follow any other,
+        including re-opening a `disposed` or `closed` case, because the schema has no transition
+        rule. Sending the current status returns `400`.
+
+        The change is recorded on the timeline ("Status changed from X to Y." plus the note) in
+        the same transaction. If `is_client_visible` is true the client gets an in-app
+        notification. If it is false the timeline entry stays internal, but the client still
+        sees the new status on the case.
+
+        **Roles:** the case's lawyer (its client and team members receive `403`, anyone else `404`).
+      operationId: changeCaseStatusV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-37
+      x-branch: feature/SYS-37-case-status-timeline
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseStatusChange'
+      responses:
+        '200':
+          description: The case with its new status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -6327,12 +6411,30 @@ components:
         message: Primary counter-affidavit filed and verified by Registry.
         is_client_visible: true
         created_at: '2026-11-20T08:00:00+06:00'
+    CaseStatusChange:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/CaseStatus'
+        note:
+          type: string
+          maxLength: 2000
+          nullable: true
+        is_client_visible:
+          type: boolean
+          default: true
+      example:
+        status: pending_review
+        note: All affidavits are filed; waiting for the bench.
+        is_client_visible: true
     CaseUpdateCreate:
       type: object
       required: [message]
       properties:
         message:
           type: string
+          maxLength: 5000
         is_client_visible:
           type: boolean
           default: true

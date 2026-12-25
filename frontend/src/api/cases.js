@@ -140,6 +140,16 @@ export async function updateHearing(caseId, hearingId, payload) {
   return data;
 }
 
+export async function changeCaseStatus(caseId, payload) {
+  const { data } = await api.post(`/v1/cases/${caseId}/status/`, payload);
+  return data;
+}
+
+export async function createCaseUpdate(caseId, payload) {
+  const { data } = await api.post(`/v1/cases/${caseId}/updates/`, payload);
+  return data;
+}
+
 /** ISO datetime -> "YYYY-MM-DDTHH:mm" in Asia/Dhaka, for <input type="datetime-local">. */
 export function toDhakaInputValue(value) {
   if (!value) return "";

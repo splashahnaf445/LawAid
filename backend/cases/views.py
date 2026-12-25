@@ -1,5 +1,6 @@
 """
-Views for the cases app (SYS-91 foundation, SYS-34 lawyer CRUD, SYS-35 hearings).
+Views for the cases app (SYS-91 foundation, SYS-34 lawyer CRUD, SYS-35 hearings,
+SYS-37 status changes and timeline updates).
 
 Endpoints (routed under /api/v1/ in config/urls.py):
   GET   /api/v1/cases/                      - my cases (client, lawyer, or team member) with next_hearing_at
@@ -11,6 +12,8 @@ Endpoints (routed under /api/v1/ in config/urls.py):
   PATCH /api/v1/cases/<case_id>/hearings/<hearing_id>/ - edit a hearing (case's lawyer only)
   GET   /api/v1/cases/<case_id>/documents/  - document metadata of that case (no file_url / download)
   GET   /api/v1/cases/<case_id>/updates/    - timeline updates (clients see only client-visible ones)
+  POST  /api/v1/cases/<case_id>/updates/    - add a timeline update (case's lawyer only)
+  POST  /api/v1/cases/<case_id>/status/     - change the case status (case's lawyer only)
   GET   /api/v1/lawyers/me/clients/         - distinct clients this lawyer has appointments with
 """
 from django.db import transaction
@@ -32,12 +35,16 @@ from .serializers import (
     CaseHearingWriteSerializer,
     CasePatchSerializer,
     CaseSerializer,
+    CaseStatusChangeSerializer,
+    CaseUpdateCreateSerializer,
     CaseUpdateSerializer,
 )
 from .services import (
     cases_queryset_for_user,
+    change_case_status,
     create_case_with_unique_no,
     create_hearing,
+    post_case_update,
     require_lawyer_profile,
     update_hearing,
     user_can_see_internal_updates,
@@ -134,17 +141,19 @@ class CaseDetailView(APIView):
         return Response(CaseSerializer(_reload_case(case.id)).data, status=status.HTTP_200_OK)
 
 
-def _lock_case_for_hearing_write(user, case_id):
+def _lock_case_for_lawyer_write(user, case_id, action):
     """
     404 for anyone who cannot see the case, 403 for members other than its lawyer.
 
-    Must run in a transaction. Locking the case row first makes hearing writes on
-    one case run one at a time, so trg_hearing_next always sees every hearing.
+    Must run in a transaction. Locking the case row first makes writes on one
+    case run one at a time, so trg_hearing_next always sees every hearing and a
+    status change always starts from the current status.
     """
     case = _get_scoped_case(user, case_id)
     if case.lawyer_id != user.id:
-        raise PermissionDenied("Only the case's lawyer can add or edit hearings.")
-    Case.objects.select_for_update().only('id').get(pk=case.pk)
+        raise PermissionDenied(f"Only the case's lawyer can {action}.")
+    # Re-read the status: it may have changed while waiting for the lock.
+    case.status = Case.objects.select_for_update().values_list('status', flat=True).get(pk=case.pk)
     return case
 
 
@@ -162,7 +171,7 @@ class CaseHearingListView(APIView):
 
     @transaction.atomic
     def post(self, request, case_id, *args, **kwargs):
-        case = _lock_case_for_hearing_write(request.user, case_id)
+        case = _lock_case_for_lawyer_write(request.user, case_id, 'add or edit hearings')
         serializer = CaseHearingWriteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         hearing = create_hearing(case, serializer.validated_data)
@@ -175,7 +184,7 @@ class CaseHearingDetailView(APIView):
 
     @transaction.atomic
     def patch(self, request, case_id, hearing_id, *args, **kwargs):
-        case = _lock_case_for_hearing_write(request.user, case_id)
+        case = _lock_case_for_lawyer_write(request.user, case_id, 'add or edit hearings')
         hearing = get_object_or_404(CaseHearing, pk=hearing_id, case_id=case.id)
         hearing.case = case
         serializer = CaseHearingWriteSerializer(hearing, data=request.data, partial=True)
@@ -196,8 +205,9 @@ class CaseDocumentListView(APIView):
 
 class CaseUpdateListView(APIView):
     """
-    GET /api/v1/cases/<uuid:case_id>/updates/ - timeline updates newest first.
+    GET  /api/v1/cases/<uuid:case_id>/updates/ - timeline updates newest first.
     Clients only see entries with is_client_visible=True.
+    POST /api/v1/cases/<uuid:case_id>/updates/ - add an update (case's lawyer only).
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -208,6 +218,27 @@ class CaseUpdateListView(APIView):
             updates = updates.filter(is_client_visible=True)
         updates = updates.order_by('-created_at')
         return Response(CaseUpdateSerializer(updates, many=True).data, status=status.HTTP_200_OK)
+
+    @transaction.atomic
+    def post(self, request, case_id, *args, **kwargs):
+        case = _lock_case_for_lawyer_write(request.user, case_id, 'post updates')
+        serializer = CaseUpdateCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        update = post_case_update(case, request.user, **serializer.validated_data)
+        return Response(CaseUpdateSerializer(update).data, status=status.HTTP_201_CREATED)
+
+
+class CaseStatusView(APIView):
+    """POST /api/v1/cases/<uuid:case_id>/status/ - change the status (case's lawyer only)."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, case_id, *args, **kwargs):
+        case = _lock_case_for_lawyer_write(request.user, case_id, 'change the case status')
+        serializer = CaseStatusChangeSerializer(case, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        change_case_status(case, request.user, **serializer.validated_data)
+        return Response(CaseSerializer(_reload_case(case.id)).data, status=status.HTTP_200_OK)
 
 
 class LawyerMyClientsView(APIView):

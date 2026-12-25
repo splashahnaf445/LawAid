@@ -6,6 +6,7 @@ from .views import (
     CaseHearingDetailView,
     CaseHearingListView,
     CaseListView,
+    CaseStatusView,
     CaseUpdateListView,
     LawyerMyClientsView,
 )
@@ -20,6 +21,7 @@ urlpatterns = [
         name='case-hearing-detail',
     ),
     path('cases/<uuid:case_id>/documents/', CaseDocumentListView.as_view(), name='case-documents'),
+    path('cases/<uuid:case_id>/status/', CaseStatusView.as_view(), name='case-status'),
     path('cases/<uuid:case_id>/updates/', CaseUpdateListView.as_view(), name='case-updates'),
     path('lawyers/me/clients/', LawyerMyClientsView.as_view(), name='lawyer-my-clients'),
 ]

@@ -520,3 +520,29 @@
   font-size: 13px;
   color: var(--mut);
 }
+
+/* Status change and timeline update forms (SYS-37) */
+.lc-inline-form {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.lc-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--tx);
+  cursor: pointer;
+}
+
+.lc-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--amber);
+}

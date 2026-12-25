@@ -15,6 +15,7 @@ from .models import (
     Case,
     CaseDocument,
     CaseHearing,
+    CaseStatus,
     CaseTeamMember,
     CaseUpdate,
     CaseUrgency,
@@ -265,7 +266,7 @@ class CaseUpdateSerializer(serializers.ModelSerializer):
 
 class CaseUpdateCreateSerializer(serializers.ModelSerializer):
     """
-    Write serializer foundation for SYS-37.
+    Validate POST /api/v1/cases/<id>/updates/ (SYS-37).
 
     author_id and case_id are strictly read-only and must always be set
     server-side from the authenticated user and URL-scoped case.
@@ -284,6 +285,24 @@ class CaseUpdateCreateSerializer(serializers.ModelSerializer):
             'created_at',
         ]
         read_only_fields = ['id', 'case_id', 'author_id', 'created_at']
+        extra_kwargs = {'message': {'max_length': 5000}}
+
+
+class CaseStatusChangeSerializer(serializers.Serializer):
+    """
+    Validate POST /api/v1/cases/<id>/status/ (SYS-37). The current case is the instance.
+
+    db/schema.sql has no transition rule, so every status can follow every other
+    one, including re-opening a disposed or closed case.
+    """
+    status = serializers.ChoiceField(choices=CaseStatus.choices)
+    note = serializers.CharField(max_length=2000, required=False, allow_blank=True, allow_null=True)
+    is_client_visible = serializers.BooleanField(required=False, default=True)
+
+    def validate_status(self, value):
+        if value == self.instance.status:
+            raise serializers.ValidationError(f'The case is already "{self.instance.get_status_display()}".')
+        return value
 
 
 class CaseDocumentSerializer(serializers.ModelSerializer):

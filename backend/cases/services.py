@@ -6,6 +6,7 @@ SYS-34..37 write endpoints:
 - cases_queryset_for_user(user)
 - user_can_see_internal_updates(user, case)
 - create_hearing(case, data) / update_hearing(hearing, data) / emit_hearing_event(...)
+- change_case_status(case, user, ...) / post_case_update(case, user, ...)
 - add_case_update(case, user, message, is_client_visible=True)
 - verify_case_document(document, user, review_note=None)
 """
@@ -182,7 +183,7 @@ def create_hearing(case: Case, data: dict) -> CaseHearing:
     """
     Add a hearing. cases.next_hearing_at is maintained by trg_hearing_next, never here.
 
-    Call inside a transaction that holds the case row lock (see views._lock_case_for_hearing_write).
+    Call inside a transaction that holds the case row lock (see views._lock_case_for_lawyer_write).
     """
     hearing = CaseHearing.objects.create(case=case, **data)
     emit_hearing_event('hearing_added', hearing)
@@ -204,7 +205,7 @@ def update_hearing(hearing: CaseHearing, data: dict) -> CaseHearing:
 def add_case_update(case: Case, user, *, message: str, is_client_visible: bool = True) -> CaseUpdate:
     """
     Create a CaseUpdate with author always set server-side to the logged-in user.
-    (Foundation helper for SYS-37.)
+    Never touches the case itself: status only changes in change_case_status().
     """
     return CaseUpdate.objects.create(
         case=case,
@@ -212,6 +213,48 @@ def add_case_update(case: Case, user, *, message: str, is_client_visible: bool =
         message=message,
         is_client_visible=is_client_visible,
     )
+
+
+def _notify_client_of_update(update: CaseUpdate, *, kind: str, title: str):
+    """Notify the case's client (in-app), but only about entries they are allowed to see."""
+    if not update.is_client_visible:
+        return None
+    case = update.case
+    return create_notification(
+        user=case.client.user,
+        kind=kind,
+        title=f'{title} - {case.case_no}',
+        body=update.message,
+        entity_type='case',
+        entity_id=case.id,
+    )
+
+
+def post_case_update(case: Case, user, *, message: str, is_client_visible: bool = True) -> CaseUpdate:
+    """Add a timeline entry and notify the client if it is visible to them (SYS-37)."""
+    update = add_case_update(case, user, message=message, is_client_visible=is_client_visible)
+    _notify_client_of_update(update, kind='case_update', title='New case update')
+    return update
+
+
+def change_case_status(case: Case, user, *, status: str, note: str | None = None,
+                       is_client_visible: bool = True) -> CaseUpdate:
+    """
+    Set a new case status and record it on the timeline (SYS-37).
+
+    This is the only place that changes the status of an existing case. Call inside
+    a transaction that holds the case row lock (see views._lock_case_for_lawyer_write).
+    """
+    old_label = case.get_status_display()
+    case.status = status
+    case.save(update_fields=['status', 'updated_at'])
+
+    message = f'Status changed from {old_label} to {case.get_status_display()}.'
+    if note:
+        message = f'{message}\n{note}'
+    update = add_case_update(case, user, message=message, is_client_visible=is_client_visible)
+    _notify_client_of_update(update, kind='case_status_changed', title='Case status changed')
+    return update
 
 
 def verify_case_document(document: CaseDocument, user, *, review_note: str | None = None) -> CaseDocument:
