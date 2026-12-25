@@ -1371,22 +1371,25 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /api/lawyers/me/slots/:
+  /api/v1/lawyers/me/slots/:
     get:
       tags: [Availability]
       summary: My availability slots
       description: |
-        All slots of the logged-in lawyer, booked or not.
+        All slots of the logged-in lawyer (booked and free), future slots first.
+        Datetimes are returned in `Asia/Dhaka` (`+06:00`).
 
         **Roles:** lawyer.
       operationId: listMySlots
-      x-status: planned
-      x-owner: unassigned
+      x-status: implemented
+      x-owner: Mashruba Aktar
       x-jira: SYS-27
+      x-branch: feature/SYS-27-lawyer-slots
+      x-merged-to-main: false
       x-roles: [lawyer]
       responses:
         '200':
-          description: Slots.
+          description: Slots (future first, showing `is_booked`).
           content:
             application/json:
               schema:
@@ -1397,19 +1400,22 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
     post:
       tags: [Availability]
       summary: Publish an availability slot
       description: |
-        Slots of the same lawyer must not overlap (database exclusion constraint).
+        Creates a single slot for the logged-in **verified** lawyer.
+        Naive datetimes are interpreted in `Asia/Dhaka`; responses return `+06:00`.
+        Overlapping slots (database GiST exclusion constraint), past slots, invalid
+        formats, and `ends_at <= starts_at` all return HTTP 400.
 
-        **Roles:** lawyer.
+        **Roles:** verified lawyer.
       operationId: createMySlot
-      x-status: planned
-      x-owner: unassigned
+      x-status: implemented
+      x-owner: Mashruba Aktar
       x-jira: SYS-27
+      x-branch: feature/SYS-27-lawyer-slots
+      x-merged-to-main: false
       x-roles: [lawyer]
       requestBody:
         required: true
@@ -1430,21 +1436,100 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
 
-  /api/lawyers/me/slots/{slot_id}/:
+  /api/v1/lawyers/me/slots/weekly/:
+    post:
+      tags: [Availability]
+      summary: Publish slots from a weekly pattern
+      description: |
+        Expands a weekly schedule in `Asia/Dhaka` (`weekdays` uses Python numbering:
+        `0` = Monday through `6` = Sunday) into individual dated slots.
+        All-or-nothing: any overlap with existing slots rolls back and returns HTTP 400.
+
+        **Roles:** verified lawyer.
+      operationId: createMyWeeklySlots
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-27
+      x-branch: feature/SYS-27-lawyer-slots
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [weekdays, start_time, end_time, slot_minutes, from_date, to_date]
+              properties:
+                weekdays:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: integer
+                    minimum: 0
+                    maximum: 6
+                  example: [0, 2]
+                start_time:
+                  type: string
+                  example: '16:00'
+                end_time:
+                  type: string
+                  example: '18:00'
+                slot_minutes:
+                  type: integer
+                  minimum: 10
+                  maximum: 240
+                  example: 30
+                from_date:
+                  type: string
+                  format: date
+                  example: '2026-12-28'
+                to_date:
+                  type: string
+                  format: date
+                  example: '2027-01-10'
+                formats:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ConsultationFormat'
+                  default: [video, audio, chat]
+      responses:
+        '201':
+          description: Slots created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AvailabilitySlot'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/lawyers/me/slots/{slot_id}/:
     delete:
       tags: [Availability]
       summary: Remove an unbooked slot
       description: |
-        **Roles:** lawyer (own slots only). Booked slots return 409.
+        Deletes one of the logged-in lawyer's own unbooked slots.
+        Booked slots return HTTP 400. Another lawyer's slot returns HTTP 404.
+
+        **Roles:** lawyer (own slots only).
       operationId: deleteMySlot
-      x-status: planned
-      x-owner: unassigned
+      x-status: implemented
+      x-owner: Mashruba Aktar
       x-jira: SYS-27
+      x-branch: feature/SYS-27-lawyer-slots
+      x-merged-to-main: false
       x-roles: [lawyer]
       parameters:
         - $ref: '#/components/parameters/SlotId'
@@ -1459,8 +1544,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
 
   /api/v1/appointments/:
     get:

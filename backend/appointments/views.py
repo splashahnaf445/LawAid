@@ -14,7 +14,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -34,7 +34,9 @@ from .models import (
 from .serializers import (
     AppointmentCreateSerializer,
     AppointmentSerializer,
+    AvailabilitySlotCreateSerializer,
     AvailabilitySlotSerializer,
+    WeeklySlotPatternSerializer,
 )
 
 HOLD_DURATION_MINUTES = 15
@@ -72,6 +74,216 @@ def _set_pg_actor(user_id):
     if connection.vendor == 'postgresql':
         with connection.cursor() as cur:
             cur.execute("SELECT set_config('lawaid.user_id', %s, true)", [str(user_id)])
+
+
+def _require_lawyer_profile(user, *, require_verified: bool = False):
+    """
+    Validate that the authenticated user is a lawyer with a LawyerProfile.
+    Returns (lawyer_profile, error_response).
+    """
+    if getattr(user, 'role', None) != UserRole.LAWYER:
+        return None, Response(
+            {'detail': 'Only lawyers can manage availability slots.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    lawyer = LawyerProfile.objects.filter(user_id=user.id).first()
+    if lawyer is None:
+        return None, Response(
+            {'detail': 'Lawyer profile not found.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    if require_verified and lawyer.verification_status != VerificationStatus.APPROVED:
+        return None, Response(
+            {'detail': 'Only verified lawyers can create availability slots.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return lawyer, None
+
+
+def _is_overlap_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return (
+        'exclusion' in msg
+        or 'conflict' in msg
+        or 'overlap' in msg
+        or 'tstzrange' in msg
+        or 'lawyer_availability_slots_lawyer_id_tstzrange_excl' in msg
+        or getattr(getattr(exc, '__cause__', None), 'pgcode', None) == '23P01'
+    )
+
+
+class LawyerMySlotsView(APIView):
+    """
+    GET  /api/v1/lawyers/me/slots/ - list logged-in lawyer's slots (future first)
+    POST /api/v1/lawyers/me/slots/ - create one slot (verified lawyers only)
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        lawyer, err = _require_lawyer_profile(request.user, require_verified=False)
+        if err is not None:
+            return err
+
+        now = timezone.now()
+        qs = (
+            AvailabilitySlot.objects.filter(lawyer_id=lawyer.user_id)
+            .annotate(
+                _is_past=Case(
+                    When(starts_at__gte=now, then=Value(0)),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by('_is_past', 'starts_at')
+        )
+        return Response(AvailabilitySlotSerializer(qs, many=True).data, status=status.HTTP_200_OK)
+
+    def post(self, request, *args, **kwargs):
+        lawyer, err = _require_lawyer_profile(request.user, require_verified=True)
+        if err is not None:
+            return err
+
+        serializer = AvailabilitySlotCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        starts_at = data['starts_at']
+        ends_at = data['ends_at']
+        formats_csv = ','.join(data['formats'])
+
+        try:
+            with transaction.atomic():
+                # Defensive overlap check for non-PostgreSQL backends; PG enforces via GiST exclusion constraint.
+                if connection.vendor != 'postgresql' and AvailabilitySlot.objects.filter(
+                    lawyer_id=lawyer.user_id,
+                    starts_at__lt=ends_at,
+                    ends_at__gt=starts_at,
+                ).exists():
+                    return Response(
+                        {'detail': 'This slot overlaps with an existing availability slot.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                slot = AvailabilitySlot.objects.create(
+                    lawyer=lawyer,
+                    starts_at=starts_at,
+                    ends_at=ends_at,
+                    formats=formats_csv,
+                    is_booked=False,
+                )
+        except IntegrityError as exc:
+            if _is_overlap_error(exc):
+                return Response(
+                    {'detail': 'This slot overlaps with an existing availability slot.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            return Response(
+                {'detail': 'Slot could not be created due to a constraint violation.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(AvailabilitySlotSerializer(slot).data, status=status.HTTP_201_CREATED)
+
+
+class LawyerMyWeeklySlotsView(APIView):
+    """
+    POST /api/v1/lawyers/me/slots/weekly/
+
+    Expand a weekly pattern (weekdays, start_time, end_time, slot_minutes,
+    from_date, to_date, formats) into dated slots in Asia/Dhaka.
+    Verified lawyers only; rolls back all-or-nothing on overlap (400).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        lawyer, err = _require_lawyer_profile(request.user, require_verified=True)
+        if err is not None:
+            return err
+
+        serializer = WeeklySlotPatternSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        windows = data['_slot_windows']
+        formats_csv = ','.join(data['formats'])
+
+        created = []
+        try:
+            with transaction.atomic():
+                for starts_at, ends_at in windows:
+                    if connection.vendor != 'postgresql' and AvailabilitySlot.objects.filter(
+                        lawyer_id=lawyer.user_id,
+                        starts_at__lt=ends_at,
+                        ends_at__gt=starts_at,
+                    ).exists():
+                        return Response(
+                            {'detail': 'One or more generated slots overlap with an existing availability slot.'},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    slot = AvailabilitySlot.objects.create(
+                        lawyer=lawyer,
+                        starts_at=starts_at,
+                        ends_at=ends_at,
+                        formats=formats_csv,
+                        is_booked=False,
+                    )
+                    created.append(slot)
+        except IntegrityError as exc:
+            if _is_overlap_error(exc):
+                return Response(
+                    {'detail': 'One or more generated slots overlap with an existing availability slot.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            return Response(
+                {'detail': 'Slots could not be created due to a constraint violation.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                'count': len(created),
+                'results': AvailabilitySlotSerializer(created, many=True).data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class LawyerMySlotDetailView(APIView):
+    """
+    DELETE /api/v1/lawyers/me/slots/<slot_id>/
+
+    Delete one of the logged-in lawyer's unbooked slots (204).
+    Booked slots return 400; another lawyer's slot returns 404.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request, slot_id, *args, **kwargs):
+        lawyer, err = _require_lawyer_profile(request.user, require_verified=False)
+        if err is not None:
+            return err
+
+        with transaction.atomic():
+            slot = (
+                AvailabilitySlot.objects.select_for_update()
+                .filter(id=slot_id, lawyer_id=lawyer.user_id)
+                .first()
+            )
+            if slot is None:
+                return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+            has_active_booking = (
+                Appointment.objects.filter(slot_id=slot.id)
+                .exclude(status__in=INACTIVE_SLOT_STATUSES)
+                .exists()
+            )
+            if slot.is_booked or has_active_booking:
+                return Response(
+                    {'detail': 'Booked slots cannot be deleted.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            slot.delete()
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class LawyerOpenSlotsView(APIView):
