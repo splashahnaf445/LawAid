@@ -13,6 +13,7 @@ cannot perform arbitrary updates or overwrite server-controlled fields (status, 
 from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Case, IntegerField, Q, Value, When
 from django.shortcuts import get_object_or_404
@@ -39,7 +40,9 @@ from .serializers import (
     WeeklySlotPatternSerializer,
 )
 
-HOLD_DURATION_MINUTES = 15
+from .services import release_expired_holds
+
+DEFAULT_HOLD_MINUTES = 15
 
 
 def _is_admin(user) -> bool:
@@ -407,6 +410,9 @@ class AppointmentListCreateView(APIView):
         slot_id = data['slot_id']
         chosen_format = data['format']
 
+        # Free any overdue unpaid holds first (outside the slot lock to avoid cross-table deadlocks).
+        release_expired_holds()
+
         try:
             with transaction.atomic():
                 lawyer = LawyerProfile.objects.filter(user_id=lawyer_id).first()
@@ -418,12 +424,12 @@ class AppointmentListCreateView(APIView):
                 if lawyer.verification_status != VerificationStatus.APPROVED:
                     return Response(
                         {'detail': 'This lawyer is not verified and cannot be booked.'},
-                        status=status.HTTP_409_CONFLICT,
+                        status=status.HTTP_400_BAD_REQUEST,
                     )
 
                 slot = (
                     AvailabilitySlot.objects.select_for_update()
-                    .filter(id=slot_id, lawyer_id=lawyer_id)
+                    .filter(id=slot_id)
                     .first()
                 )
                 if slot is None:
@@ -431,11 +437,16 @@ class AppointmentListCreateView(APIView):
                         {'detail': 'Availability slot not found.'},
                         status=status.HTTP_404_NOT_FOUND,
                     )
+                if slot.lawyer_id != lawyer.user_id:
+                    return Response(
+                        {'slot_id': ['This slot does not belong to the selected lawyer.']},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
                 if slot.starts_at <= timezone.now():
                     return Response(
-                        {'detail': 'This slot is in the past and cannot be booked.'},
-                        status=status.HTTP_409_CONFLICT,
+                        {'slot_id': ['This slot is in the past and cannot be booked.']},
+                        status=status.HTTP_400_BAD_REQUEST,
                     )
 
                 active_booking_exists = (
@@ -462,9 +473,10 @@ class AppointmentListCreateView(APIView):
                     initial_status = AppointmentStatus.AWAITING_LAWYER
                     hold_expires_at = None
                 else:
+                    hold_minutes = int(getattr(settings, 'APPOINTMENT_HOLD_MINUTES', DEFAULT_HOLD_MINUTES))
                     fee_amount = lawyer.consultation_fee
                     initial_status = AppointmentStatus.SLOT_RESERVED
-                    hold_expires_at = timezone.now() + timedelta(minutes=HOLD_DURATION_MINUTES)
+                    hold_expires_at = timezone.now() + timedelta(minutes=hold_minutes)
 
                 _set_pg_actor(user.id)
 
@@ -502,7 +514,7 @@ class AppointmentListCreateView(APIView):
             if 'not verified' in err_text or 'chk_lawyer_approved' in err_text:
                 return Response(
                     {'detail': 'This lawyer is not verified and cannot be booked.'},
-                    status=status.HTTP_409_CONFLICT,
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
             if 'case_id' in err_text:
                 return Response(
