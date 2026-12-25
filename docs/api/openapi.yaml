@@ -2362,6 +2362,179 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/cases/:
+    get:
+      tags: [Cases]
+      summary: List my cases
+      description: |
+        Returns a paginated list of cases where the authenticated user is the client,
+        the lawyer, or a listed `case_team_members` member. Includes `next_hearing_at`
+        (maintained by PostgreSQL trigger `trg_hearing_next`).
+
+        Write operations (create/update) are tracked in SYS-34 and SYS-37 and currently
+        return `405 Method Not Allowed`.
+
+        **Roles:** client, lawyer (and case team members).
+      operationId: listCasesV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-91
+      x-branch: feature/SYS-91-cases-foundation
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/CaseStatus'
+        - name: q
+          in: query
+          description: Case-insensitive substring search in `title` and `case_no`.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: A page of accessible cases.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CasePage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/cases/{case_id}/:
+    get:
+      tags: [Cases]
+      summary: Get case detail
+      description: |
+        Returns full detail for a case the authenticated user can access (client, lawyer,
+        or listed team member). Non-members receive `404 Not Found`.
+
+        **Roles:** the case's client, lawyer, or team member.
+      operationId: getCaseV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-91
+      x-branch: feature/SYS-91-cases-foundation
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      responses:
+        '200':
+          description: The case detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/cases/{case_id}/hearings/:
+    get:
+      tags: [Cases]
+      summary: List hearings of a case
+      description: |
+        Ordered chronologically by `hearing_at`. Non-members receive `404 Not Found`.
+        Write operations are tracked in SYS-35 and currently return `405 Method Not Allowed`.
+
+        **Roles:** the case's client, lawyer, or team member.
+      operationId: listCaseHearingsV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-91
+      x-branch: feature/SYS-91-cases-foundation
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      responses:
+        '200':
+          description: Hearings of the case.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CaseHearing'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/cases/{case_id}/documents/:
+    get:
+      tags: [Cases]
+      summary: List document metadata of a case
+      description: |
+        Returns metadata only, newest `uploaded_at` first. Private `file_url` is never
+        returned, and file upload/download are tracked in SYS-36. Non-members receive
+        `404 Not Found`.
+
+        **Roles:** the case's client, lawyer, or team member.
+      operationId: listCaseDocumentsV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-91
+      x-branch: feature/SYS-91-cases-foundation
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      responses:
+        '200':
+          description: Document metadata for the case.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CaseDocument'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/cases/{case_id}/updates/:
+    get:
+      tags: [Cases]
+      summary: List timeline updates of a case
+      description: |
+        Newest `created_at` first. Clients see only entries with `is_client_visible = true`;
+        the case's lawyer and team members see all entries. Non-members receive `404 Not Found`.
+        Write operations are tracked in SYS-37 and currently return `405 Method Not Allowed`.
+
+        **Roles:** the case's client, lawyer, or team member.
+      operationId: listCaseUpdatesV1
+      x-status: implemented
+      x-owner: Tahsin A Parthib
+      x-jira: SYS-91
+      x-branch: feature/SYS-91-cases-foundation
+      x-merged-to-main: false
+      x-roles: [client, lawyer]
+      parameters:
+        - $ref: '#/components/parameters/CaseId'
+      responses:
+        '200':
+          description: Timeline entries for the case.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CaseUpdate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/cases/:
     get:
       tags: [Cases]
