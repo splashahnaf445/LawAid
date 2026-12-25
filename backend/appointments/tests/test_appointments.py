@@ -299,7 +299,7 @@ class AppointmentsAPITests(TestCase):
         self.assertEqual(second.status_code, status.HTTP_409_CONFLICT, second.content)
         self.assertIn('detail', second.data)
 
-    def test_past_slot_returns_409(self):
+    def test_past_slot_returns_400(self):
         self.api.force_authenticate(user=self.client_user_1)
         payload = {
             'lawyer_id': str(self.lawyer_profile_1.user_id),
@@ -307,7 +307,7 @@ class AppointmentsAPITests(TestCase):
             'format': 'video',
         }
         res = self.api.post(self.list_url, payload, format='json')
-        self.assertEqual(res.status_code, status.HTTP_409_CONFLICT, res.content)
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST, res.content)
 
     def test_generic_update_and_delete_are_disabled(self):
         self.api.force_authenticate(user=self.client_user_1)

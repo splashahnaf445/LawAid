@@ -1586,11 +1586,20 @@ paths:
       tags: [Appointments]
       summary: Book a consultation (reserve a slot)
       description: |
-        Reserves the slot and creates the appointment with status `slot_reserved` and a
-        `hold_expires_at` (unpaid holds expire). Free sessions (`fee_amount = 0`) go
-        straight to `awaiting_lawyer`. Only approved lawyers can be booked (database
-        trigger, FR-3). Server-controlled fields (`status`, `fee_amount`, `client_id`,
-        `is_sos`, etc.) sent by clients are ignored.
+        Calls `expire_unpaid_holds()` first so overdue holds never block booking, then
+        locks the slot (`SELECT ... FOR UPDATE`) inside one transaction.
+
+        - **Paid lawyer (`fee_amount > 0`):** starts in `slot_reserved` with
+          `hold_expires_at = now + APPOINTMENT_HOLD_MINUTES` (default 15 minutes).
+        - **Free session (`fee_amount = 0` or `offers_free_session = true`):** starts
+          in `awaiting_lawyer` with `hold_expires_at = null`.
+        - Fee and status are always computed server-side; any client-sent `status`,
+          `fee_amount`, `fee`, `client_id`, `is_sos`, etc. are ignored.
+        - **400 Bad Request:** unverified/unapproved lawyer (including DB trigger
+          `chk_lawyer_approved`), slot not owned by the selected lawyer, past slot,
+          or format not offered by the slot.
+        - **409 Conflict:** slot already booked / double-booking race
+          (`uq_appt_active_slot`).
 
         **State machine** (SYS-30, SRS 7.7): `slot_reserved` -> `payment_pending` ->
         `awaiting_lawyer` -> `confirmed` | `declined` | `rescheduled`;
@@ -1603,8 +1612,8 @@ paths:
       operationId: createAppointment
       x-status: implemented
       x-owner: Mashruba Aktar
-      x-jira: SYS-90
-      x-branch: feature/SYS-90-appointments-foundation
+      x-jira: SYS-28
+      x-branch: feature/SYS-28-booking-service
       x-merged-to-main: false
       x-roles: [client]
       requestBody:
@@ -1615,13 +1624,39 @@ paths:
               $ref: '#/components/schemas/AppointmentCreate'
       responses:
         '201':
-          description: Slot reserved.
+          description: Slot reserved (paid -> `slot_reserved` with `hold_expires_at`; free -> `awaiting_lawyer`).
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Appointment'
         '400':
-          $ref: '#/components/responses/ValidationError'
+          description: Unverified lawyer, slot not owned by lawyer, past slot, format not offered, or invalid input.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ErrorDetail'
+                  - type: object
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+              examples:
+                unverified_lawyer:
+                  value:
+                    detail: This lawyer is not verified and cannot be booked.
+                wrong_slot_owner:
+                  value:
+                    slot_id:
+                      - This slot does not belong to the selected lawyer.
+                past_slot:
+                  value:
+                    slot_id:
+                      - This slot is in the past and cannot be booked.
+                format_not_offered:
+                  value:
+                    format:
+                      - Selected format is not available for this slot.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1629,7 +1664,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The slot is already booked, in the past, or the lawyer is not verified.
+          description: The slot is already booked (or lost a concurrent booking race on `uq_appt_active_slot`).
           content:
             application/json:
               schema:
@@ -1667,18 +1702,57 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /api/appointments/{appointment_id}/accept/:
+  /api/v1/lawyers/me/appointments/:
+    get:
+      tags: [Appointments]
+      summary: List logged-in lawyer's requests and appointments
+      description: |
+        Returns the authenticated lawyer's incoming booking requests (`awaiting_lawyer`,
+        `rescheduled`) followed by confirmed and other appointments. Includes read-only
+        `client_name`.
+
+        **Roles:** lawyer (own bookings only).
+      operationId: listMyLawyerAppointments
+      x-status: implemented
+      x-owner: Mashruba Aktar
+      x-jira: SYS-29
+      x-branch: feature/SYS-29-lawyer-booking-actions
+      x-merged-to-main: false
+      x-roles: [lawyer]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/AppointmentStatus'
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: A page of the lawyer's appointments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/appointments/{appointment_id}/accept/:
     post:
       tags: [Appointments]
       summary: Lawyer accepts a booking
       description: |
-        `awaiting_lawyer` -> `confirmed`. No body.
+        `awaiting_lawyer` -> `confirmed` via the SYS-30 state machine. No body.
 
-        **Roles:** lawyer (own bookings).
+        **Roles:** lawyer (own bookings only; another lawyer receives 404).
       operationId: acceptAppointment
-      x-status: planned
-      x-owner: unassigned
+      x-status: implemented
+      x-owner: Mashruba Aktar
       x-jira: SYS-29
+      x-branch: feature/SYS-29-lawyer-booking-actions
+      x-merged-to-main: false
       x-roles: [lawyer]
       parameters:
         - $ref: '#/components/parameters/AppointmentId'
@@ -1689,8 +1763,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Appointment'
-        '400':
-          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1700,19 +1772,24 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /api/appointments/{appointment_id}/decline/:
+  /api/v1/appointments/{appointment_id}/decline/:
     post:
       tags: [Appointments]
       summary: Lawyer declines a booking
       description: |
-        `awaiting_lawyer` -> `declined`; a paid booking is then refunded. The reason is
-        stored in `cancel_reason`.
+        `awaiting_lawyer` -> `declined` via the SYS-30 state machine; the slot is freed
+        (`is_booked = false`) by `trg_appt_slot_sync`. The reason is stored in
+        `cancel_reason`. If the appointment was paid (succeeded payment or `fee_amount > 0`),
+        it is also transitioned to `refunded` to mark it for refund handling by the
+        payments module (real gateway refunds are handled in the payments tickets).
 
-        **Roles:** lawyer (own bookings).
+        **Roles:** lawyer (own bookings only; another lawyer receives 404).
       operationId: declineAppointment
-      x-status: planned
-      x-owner: unassigned
+      x-status: implemented
+      x-owner: Mashruba Aktar
       x-jira: SYS-29
+      x-branch: feature/SYS-29-lawyer-booking-actions
+      x-merged-to-main: false
       x-roles: [lawyer]
       parameters:
         - $ref: '#/components/parameters/AppointmentId'
@@ -1740,18 +1817,21 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /api/appointments/{appointment_id}/reschedule/:
+  /api/v1/appointments/{appointment_id}/reschedule/:
     post:
       tags: [Appointments]
       summary: Lawyer proposes another slot
       description: |
-        Sets `proposed_slot_id` and status `rescheduled`; the client then accepts or cancels.
+        Sets `proposed_slot_id` to a free future slot owned by the same lawyer and
+        transitions to `rescheduled` via the SYS-30 state machine.
 
-        **Roles:** lawyer (own bookings).
+        **Roles:** lawyer (own bookings only; another lawyer receives 404).
       operationId: proposeReschedule
-      x-status: planned
-      x-owner: unassigned
+      x-status: implemented
+      x-owner: Mashruba Aktar
       x-jira: SYS-29
+      x-branch: feature/SYS-29-lawyer-booking-actions
+      x-merged-to-main: false
       x-roles: [lawyer]
       parameters:
         - $ref: '#/components/parameters/AppointmentId'
@@ -1779,18 +1859,22 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /api/appointments/{appointment_id}/reschedule/accept/:
+  /api/v1/appointments/{appointment_id}/reschedule/accept/:
     post:
       tags: [Appointments]
       summary: Client accepts the proposed slot
       description: |
-        Moves `proposed_slot_id` into `slot_id`; `rescheduled` -> `confirmed`.
+        Moves `proposed_slot_id` into `slot_id` (old slot freed, new slot booked by
+        `trg_appt_slot_sync`) and transitions `rescheduled` -> `confirmed` via the
+        SYS-30 state machine.
 
-        **Roles:** client (own bookings).
+        **Roles:** client (own bookings only; another client receives 404).
       operationId: acceptReschedule
-      x-status: planned
-      x-owner: unassigned
+      x-status: implemented
+      x-owner: Mashruba Aktar
       x-jira: SYS-29
+      x-branch: feature/SYS-29-lawyer-booking-actions
+      x-merged-to-main: false
       x-roles: [client]
       parameters:
         - $ref: '#/components/parameters/AppointmentId'
@@ -4095,7 +4179,25 @@ components:
       enum: [video, audio, chat, in_person]
     AppointmentStatus:
       type: string
-      description: Mirrors the SRS state diagram (section 7.7) as encoded in `appointment_status`.
+      description: |
+        Mirrors the SRS state diagram (section 7.7) as encoded in `lawaid.appointment_status`.
+        Enforced server-side by `appointments.state_machine` (SYS-30, owner: Mashruba Aktar).
+        Illegal transitions return HTTP `409`; unauthorized roles or non-owners return HTTP `403`.
+
+        **Allowed transitions (from -> to : roles):**
+        - `slot_reserved` -> `payment_pending` (client, system), `expired` (system), `cancelled` (client, admin)
+        - `payment_pending` -> `awaiting_lawyer` (system, admin), `expired` (system), `cancelled` (client, admin)
+        - `awaiting_lawyer` -> `confirmed` (lawyer), `declined` (lawyer), `rescheduled` (lawyer), `cancelled` (client, lawyer, admin)
+        - `rescheduled` -> `confirmed` (client), `cancelled` (client, lawyer, admin)
+        - `confirmed` -> `in_progress` (lawyer, system), `cancelled` (client, lawyer, admin), `rescheduled` (lawyer)
+        - `in_progress` -> `completed` (lawyer, system)
+        - `completed` -> `payment_released` (client, admin, system), `disputed` (client, admin)
+        - `disputed` -> `payment_released` (admin, system), `refunded` (admin, system)
+        - `payment_released` -> `reviewed` (client, system), `closed` (admin, system)
+        - `reviewed` -> `closed` (admin, system)
+        - `cancelled` -> `refunded` (admin, system)
+        - `declined` -> `refunded` (admin, system)
+        - Terminal states: `expired`, `refunded`, `closed`
       enum:
         - slot_reserved
         - payment_pending

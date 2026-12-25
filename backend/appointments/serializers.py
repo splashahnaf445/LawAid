@@ -268,3 +268,22 @@ class AppointmentCreateSerializer(serializers.Serializer):
         if value is not None and not PracticeArea.objects.filter(id=value).exists():
             raise serializers.ValidationError("Practice area does not exist.")
         return value
+
+
+class LawyerAppointmentSerializer(AppointmentSerializer):
+    """Extends AppointmentSerializer with read-only client name for the lawyer portal."""
+    client_name = serializers.CharField(source='client.user.full_name', read_only=True)
+
+    class Meta(AppointmentSerializer.Meta):
+        fields = AppointmentSerializer.Meta.fields + ['client_name']
+        read_only_fields = fields
+
+
+class AppointmentDeclineSerializer(serializers.Serializer):
+    """Matches OpenAPI schema AppointmentReason."""
+    reason = serializers.CharField(required=True, min_length=5)
+
+
+class AppointmentRescheduleSerializer(serializers.Serializer):
+    """Matches OpenAPI schema AppointmentReschedule."""
+    proposed_slot_id = serializers.UUIDField(required=True)
