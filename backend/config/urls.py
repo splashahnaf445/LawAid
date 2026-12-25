@@ -28,6 +28,8 @@ urlpatterns = [
     # Modular Domain Apps
     path('api/auth/', include('accounts.urls')),
     path('api/lawyers/', include('lawyers.urls')),
+
+    
     path('api/reference/', include('lawyers.reference_urls')),
     path('api/v1/', include('appointments.urls')),
 ]

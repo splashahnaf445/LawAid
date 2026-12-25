@@ -9,6 +9,11 @@ import { useAuth } from "../auth/AuthContext";
 
 
 
+
+
+
+
+
 const LINKS = [["dashboard", "Dashboard"],
                ["find-lawyers", "Find Lawyers"],
                 ["appointments", "Appointments"],
