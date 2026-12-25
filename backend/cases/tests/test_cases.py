@@ -355,9 +355,17 @@ class CasesAPITests(TestCase):
         row = res.data['results'][0]
         self.assertEqual(row['id'], str(self.case_1.id))
         self.assertEqual(row['case_no'], 'SYS91-WP-001')
+        self.assertEqual(row['court_name'], 'SYS-91 Test High Court Division')
+        self.assertIn('Adv. One', row['lawyer_name'])
         self.assertIn('next_hearing_at', row)
         if connection.vendor == 'postgresql':
             self.assertIsNotNone(row['next_hearing_at'])
+
+        # Detail endpoint also includes display names.
+        detail_res = self.api.get(self.urls['detail'])
+        self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_res.data['court_name'], 'SYS-91 Test High Court Division')
+        self.assertIn('Adv. One', detail_res.data['lawyer_name'])
 
         # Status and search filters
         self.assertEqual(self.api.get(self.urls['list'], {'status': 'in_progress'}).data['count'], 1)

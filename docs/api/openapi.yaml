@@ -5791,6 +5791,11 @@ components:
         court_id:
           type: integer
           nullable: true
+        court_name:
+          type: string
+          nullable: true
+          description: Display name of the court (added for SYS-84).
+          x-jira: SYS-84
         bench:
           type: string
           nullable: true
@@ -5800,6 +5805,11 @@ components:
         lawyer_id:
           type: string
           format: uuid
+        lawyer_name:
+          type: string
+          nullable: true
+          description: Display name of the lawyer including honorific if present (added for SYS-84).
+          x-jira: SYS-84
         client_id:
           type: string
           format: uuid

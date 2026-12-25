@@ -21,10 +21,12 @@ from .models import (
 
 
 class CaseSerializer(serializers.ModelSerializer):
-    """Read-only serializer matching OpenAPI schema Case."""
+    """Read-only serializer matching OpenAPI schema Case (SYS-91, display names SYS-84)."""
     practice_area_id = serializers.IntegerField(read_only=True, allow_null=True)
     court_id = serializers.IntegerField(read_only=True, allow_null=True)
+    court_name = serializers.CharField(source='court.name', read_only=True, allow_null=True, default=None)
     lawyer_id = serializers.UUIDField(read_only=True)
+    lawyer_name = serializers.SerializerMethodField()
     client_id = serializers.UUIDField(read_only=True)
 
     class Meta:
@@ -37,9 +39,11 @@ class CaseSerializer(serializers.ModelSerializer):
             'nature_tag',
             'practice_area_id',
             'court_id',
+            'court_name',
             'bench',
             'jurisdiction',
             'lawyer_id',
+            'lawyer_name',
             'client_id',
             'opposing_party',
             'narrative',
@@ -54,6 +58,21 @@ class CaseSerializer(serializers.ModelSerializer):
             'updated_at',
         ]
         read_only_fields = fields
+
+    def get_lawyer_name(self, obj):
+        lawyer = getattr(obj, 'lawyer', None)
+        if not lawyer:
+            return None
+        user = getattr(lawyer, 'user', None)
+        if not user:
+            return None
+        honorific = (getattr(lawyer, 'honorific', None) or '').strip()
+        full_name = (getattr(user, 'full_name', None) or '').strip()
+        if not full_name:
+            return honorific or None
+        if honorific and not full_name.lower().startswith(honorific.lower()):
+            return f"{honorific} {full_name}"
+        return full_name
 
 
 class CaseHearingSerializer(serializers.ModelSerializer):

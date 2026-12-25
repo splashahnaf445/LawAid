@@ -29,7 +29,7 @@ def cases_queryset_for_user(user):
     if not user or not user.is_authenticated:
         return Case.objects.none()
     return (
-        Case.objects.select_related('client', 'lawyer', 'court', 'practice_area')
+        Case.objects.select_related('client', 'lawyer', 'lawyer__user', 'court', 'practice_area')
         .filter(
             Q(client_id=user.id)
             | Q(lawyer_id=user.id)

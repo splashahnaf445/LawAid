@@ -1,0 +1,105 @@
+/**
+ * Client & shared Cases API helper (SYS-84, backed by SYS-91).
+ * Uses the shared authenticated axios instance (baseURL defaults to /api).
+ */
+import { api } from "./client";
+
+export const CASE_STATUS_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "open", label: "Open" },
+  { value: "in_progress", label: "In Progress" },
+  { value: "pending_review", label: "Pending Review" },
+  { value: "disposed", label: "Disposed" },
+  { value: "closed", label: "Closed" },
+];
+
+export const CASE_STATUS_LABELS = {
+  open: "Open",
+  in_progress: "In Progress",
+  pending_review: "Pending Review",
+  disposed: "Disposed",
+  closed: "Closed",
+};
+
+export const URGENCY_LABELS = {
+  regular: "Regular",
+  urgent: "Urgent",
+  vacation_bench: "Vacation Bench",
+};
+
+export const HEARING_STATUS_LABELS = {
+  scheduled: "Scheduled",
+  held: "Held",
+  adjourned: "Adjourned",
+  cancelled: "Cancelled",
+};
+
+export const DOCUMENT_STATUS_LABELS = {
+  pending_review: "Pending Review",
+  verified: "Verified",
+  action_required: "Action Required",
+  rejected: "Rejected",
+};
+
+export function formatDhakaDateTime(value) {
+  if (!value) return "Not scheduled";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString("en-GB", {
+    timeZone: "Asia/Dhaka",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+export function formatDhakaDate(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString("en-GB", {
+    timeZone: "Asia/Dhaka",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function formatFileSize(bytes) {
+  if (bytes === null || bytes === undefined) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export async function listCases(params = {}) {
+  const clean = {};
+  if (params.q) clean.q = params.q;
+  if (params.status) clean.status = params.status;
+  if (params.page && params.page > 1) clean.page = params.page;
+  const { data } = await api.get("/v1/cases/", { params: clean });
+  return data;
+}
+
+export async function getCase(caseId) {
+  const { data } = await api.get(`/v1/cases/${caseId}/`);
+  return data;
+}
+
+export async function getCaseHearings(caseId) {
+  const { data } = await api.get(`/v1/cases/${caseId}/hearings/`);
+  return Array.isArray(data) ? data : data.results || [];
+}
+
+export async function getCaseDocuments(caseId) {
+  const { data } = await api.get(`/v1/cases/${caseId}/documents/`);
+  return Array.isArray(data) ? data : data.results || [];
+}
+
+export async function getCaseUpdates(caseId) {
+  const { data } = await api.get(`/v1/cases/${caseId}/updates/`);
+  return Array.isArray(data) ? data : data.results || [];
+}
