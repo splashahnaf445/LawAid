@@ -4130,7 +4130,25 @@ components:
       enum: [video, audio, chat, in_person]
     AppointmentStatus:
       type: string
-      description: Mirrors the SRS state diagram (section 7.7) as encoded in `appointment_status`.
+      description: |
+        Mirrors the SRS state diagram (section 7.7) as encoded in `lawaid.appointment_status`.
+        Enforced server-side by `appointments.state_machine` (SYS-30, owner: Mashruba Aktar).
+        Illegal transitions return HTTP `409`; unauthorized roles or non-owners return HTTP `403`.
+
+        **Allowed transitions (from -> to : roles):**
+        - `slot_reserved` -> `payment_pending` (client, system), `expired` (system), `cancelled` (client, admin)
+        - `payment_pending` -> `awaiting_lawyer` (system, admin), `expired` (system), `cancelled` (client, admin)
+        - `awaiting_lawyer` -> `confirmed` (lawyer), `declined` (lawyer), `rescheduled` (lawyer), `cancelled` (client, lawyer, admin)
+        - `rescheduled` -> `confirmed` (client), `cancelled` (client, lawyer, admin)
+        - `confirmed` -> `in_progress` (lawyer, system), `cancelled` (client, lawyer, admin), `rescheduled` (lawyer)
+        - `in_progress` -> `completed` (lawyer, system)
+        - `completed` -> `payment_released` (client, admin, system), `disputed` (client, admin)
+        - `disputed` -> `payment_released` (admin, system), `refunded` (admin, system)
+        - `payment_released` -> `reviewed` (client, system), `closed` (admin, system)
+        - `reviewed` -> `closed` (admin, system)
+        - `cancelled` -> `refunded` (admin, system)
+        - `declined` -> `refunded` (admin, system)
+        - Terminal states: `expired`, `refunded`, `closed`
       enum:
         - slot_reserved
         - payment_pending

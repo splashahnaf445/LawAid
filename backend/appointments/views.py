@@ -41,6 +41,7 @@ from .serializers import (
 )
 
 from .services import release_expired_holds
+from .state_machine import initial_status_for_booking, set_pg_actor
 
 DEFAULT_HOLD_MINUTES = 15
 
@@ -74,9 +75,7 @@ def _appointments_queryset_for_user(user):
 
 def _set_pg_actor(user_id):
     """Set transaction-local lawaid.user_id so DB triggers record changed_by."""
-    if connection.vendor == 'postgresql':
-        with connection.cursor() as cur:
-            cur.execute("SELECT set_config('lawaid.user_id', %s, true)", [str(user_id)])
+    set_pg_actor(user_id)
 
 
 def _require_lawyer_profile(user, *, require_verified: bool = False):
@@ -468,14 +467,14 @@ class AppointmentListCreateView(APIView):
                     )
 
                 # Server-controlled fee and initial status (never taken from request body).
-                if lawyer.offers_free_session or lawyer.consultation_fee == 0:
+                is_free = bool(lawyer.offers_free_session or lawyer.consultation_fee == 0)
+                initial_status = initial_status_for_booking(is_free=is_free)
+                if is_free:
                     fee_amount = Decimal('0.00')
-                    initial_status = AppointmentStatus.AWAITING_LAWYER
                     hold_expires_at = None
                 else:
                     hold_minutes = int(getattr(settings, 'APPOINTMENT_HOLD_MINUTES', DEFAULT_HOLD_MINUTES))
                     fee_amount = lawyer.consultation_fee
-                    initial_status = AppointmentStatus.SLOT_RESERVED
                     hold_expires_at = timezone.now() + timedelta(minutes=hold_minutes)
 
                 _set_pg_actor(user.id)
