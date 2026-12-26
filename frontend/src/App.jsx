@@ -30,8 +30,7 @@ import AdminDashboard from './pages/admin/AdminDashboard'
 import ClientAccounts from './pages/admin/ClientAccounts'
 
 // Saker: client portal pages that belong to later tasks
-const CLIENT_PAGES = ['find-lawyers', 'appointments', 'messages', 'ai-assistant', 'payments', 'notifications']
-const CLIENT_PAGES = ['find-lawyers', 'appointments', 'my-cases', 'ai-assistant', 'payments', 'notifications']
+const CLIENT_PAGES = ['find-lawyers', 'appointments', 'ai-assistant', 'payments', 'notifications']
 
 // Ahnaf's tab names -> routes
 const TAB_PATHS = {

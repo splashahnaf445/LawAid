@@ -3,31 +3,45 @@ import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   Building2,
+  Check,
   CalendarClock,
   FileText,
   Gavel,
   MessageSquareText,
   Pencil,
+  Plus,
+  RefreshCw,
   Scale,
+  Upload,
   User,
+  X,
 } from "lucide-react";
 import {
   CASE_STATUS_LABELS,
+  CASE_STATUS_OPTIONS,
   DOCUMENT_STATUS_LABELS,
   HEARING_STATUS_LABELS,
   URGENCY_LABELS,
   URGENCY_OPTIONS,
+  changeCaseStatus,
+  createCaseUpdate,
+  createHearing,
   formatDhakaDate,
   formatDhakaDateTime,
   formatFileSize,
+  fromDhakaInputValue,
   getCase,
   getCaseDocuments,
   getCaseHearings,
   getCaseUpdates,
   listReferenceCourts,
+  reviewCaseDocument,
+  toDhakaInputValue,
   updateCase,
+  updateHearing,
 } from "../../api/cases";
 import { useAuth } from "../../auth/AuthContext";
+import { DocumentDownloadButton, DocumentUploadForm } from "../client/CaseDetail";
 import "./lawyerCases.css";
 
 const TABS = [
@@ -41,6 +55,346 @@ function firstFieldError(errObj, key) {
   if (Array.isArray(val) && val.length) return String(val[0]);
   if (typeof val === "string") return val;
   return "";
+}
+
+const HEARING_TEXT_FIELDS = ["courtroom", "bench", "purpose", "outcome"];
+
+/** Add form when `hearing` is null, otherwise edit form. All times are Asia/Dhaka. */
+function HearingForm({ caseId, hearing, onSaved, onCancel }) {
+  const initial = {
+    hearing_at: toDhakaInputValue(hearing?.hearing_at),
+    status: hearing?.status || "scheduled",
+    courtroom: hearing?.courtroom || "",
+    bench: hearing?.bench || "",
+    cause_list_item: hearing?.cause_list_item != null ? String(hearing.cause_list_item) : "",
+    purpose: hearing?.purpose || "",
+    outcome: hearing?.outcome || "",
+  };
+  const [form, setForm] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const prefix = hearing ? `hearing-${hearing.id}` : "hearing-new";
+
+  const setField = (key, value) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    setFieldErrors({});
+
+    const payload = {
+      hearing_at: fromDhakaInputValue(form.hearing_at),
+      status: form.status,
+      cause_list_item: form.cause_list_item === "" ? null : Number(form.cause_list_item),
+    };
+    HEARING_TEXT_FIELDS.forEach((key) => {
+      payload[key] = form[key].trim() || null;
+    });
+    // The input has no seconds, so an untouched date must not be sent back as a change.
+    if (hearing && form.hearing_at === initial.hearing_at) delete payload.hearing_at;
+
+    try {
+      if (hearing) await updateHearing(caseId, hearing.id, payload);
+      else await createHearing(caseId, payload);
+    } catch (err) {
+      const data = err.response?.data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        setFieldErrors(data);
+        setError(data.detail ? String(data.detail) : "Please review the highlighted fields.");
+      } else {
+        setError("Could not save the hearing. Please try again.");
+      }
+      setSaving(false);
+      return;
+    }
+    await onSaved(hearing ? "Hearing updated." : "Hearing added.");
+  };
+
+  const fieldError = (key) => {
+    const message = firstFieldError(fieldErrors, key);
+    return message ? <span className="lc-field-error">{message}</span> : null;
+  };
+
+  const textInput = (key, label, props = {}) => (
+    <div className="lc-field">
+      <label className="lc-label" htmlFor={`${prefix}-${key}`}>{label}</label>
+      <input
+        id={`${prefix}-${key}`}
+        type="text"
+        className="lc-input"
+        value={form[key]}
+        onChange={(e) => setField(key, e.target.value)}
+        {...props}
+      />
+      {fieldError(key)}
+    </div>
+  );
+
+  return (
+    <form onSubmit={handleSubmit} aria-label={hearing ? "Edit hearing" : "Add hearing"}>
+      {error && (
+        <div role="alert" className="lc-alert">
+          <span>{error}</span>
+        </div>
+      )}
+      <div className="lc-form-grid">
+        {textInput("hearing_at", "Date and time (Bangladesh time) *", {
+          type: "datetime-local",
+          required: true,
+        })}
+        <div className="lc-field">
+          <label className="lc-label" htmlFor={`${prefix}-status`}>Status</label>
+          <select
+            id={`${prefix}-status`}
+            className="lc-select"
+            value={form.status}
+            onChange={(e) => setField("status", e.target.value)}
+          >
+            {Object.entries(HEARING_STATUS_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {fieldError("status")}
+        </div>
+        {textInput("courtroom", "Courtroom", { placeholder: "e.g. Courtroom 7" })}
+        {textInput("bench", "Bench", { placeholder: "e.g. Bench 07" })}
+        {textInput("cause_list_item", "Cause list item", { type: "number", min: 1, step: 1 })}
+        <div className="lc-field lc-field--full">
+          <label className="lc-label" htmlFor={`${prefix}-purpose`}>Purpose / notes</label>
+          <textarea
+            id={`${prefix}-purpose`}
+            className="lc-textarea lc-textarea--short"
+            value={form.purpose}
+            onChange={(e) => setField("purpose", e.target.value)}
+          />
+          {fieldError("purpose")}
+        </div>
+        {(form.status !== "scheduled" || form.outcome) && (
+          <div className="lc-field lc-field--full">
+            <label className="lc-label" htmlFor={`${prefix}-outcome`}>Outcome</label>
+            <textarea
+              id={`${prefix}-outcome`}
+              className="lc-textarea lc-textarea--short"
+              value={form.outcome}
+              onChange={(e) => setField("outcome", e.target.value)}
+            />
+            {fieldError("outcome")}
+          </div>
+        )}
+      </div>
+      <p className="lc-form-note">Your client can see all of these details.</p>
+      <div className="lc-actions">
+        <button type="button" className="lc-btn" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+        <button type="submit" className="lc-btn lc-btn-primary" disabled={saving}>
+          {saving ? "Saving..." : hearing ? "Save hearing" : "Add hearing"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Shared form for a status change (`currentStatus` set) or a plain timeline update. */
+function TimelineForm({ caseId, currentStatus, onSaved, onCancel }) {
+  const isStatus = Boolean(currentStatus);
+  const textKey = isStatus ? "note" : "message";
+  const prefix = isStatus ? "status-change" : "case-update";
+  const [status, setStatus] = useState("");
+  const [text, setText] = useState("");
+  const [visible, setVisible] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    setFieldErrors({});
+    try {
+      if (isStatus) {
+        await changeCaseStatus(caseId, { status, note: text.trim(), is_client_visible: visible });
+      } else {
+        await createCaseUpdate(caseId, { message: text.trim(), is_client_visible: visible });
+      }
+    } catch (err) {
+      const data = err.response?.data;
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        setFieldErrors(data);
+        setError(data.detail ? String(data.detail) : "Please review the highlighted fields.");
+      } else {
+        setError("Could not save. Please try again.");
+      }
+      setSaving(false);
+      return;
+    }
+    await onSaved(isStatus ? "Case status changed." : "Update posted.");
+  };
+
+  const fieldError = (key) => {
+    const message = firstFieldError(fieldErrors, key);
+    return message ? <span className="lc-field-error">{message}</span> : null;
+  };
+
+  let hint = "Your client will see this and get a notification.";
+  if (!visible) {
+    hint = isStatus
+      ? "The note stays internal, but your client still sees the new status on the case."
+      : "Only you and your case team will see this.";
+  }
+
+  return (
+    <form onSubmit={handleSubmit} aria-label={isStatus ? "Change status" : "Add update"}>
+      {error && (
+        <div role="alert" className="lc-alert">
+          <span>{error}</span>
+        </div>
+      )}
+      <div className="lc-form-grid">
+        {isStatus && (
+          <div className="lc-field">
+            <label className="lc-label" htmlFor={`${prefix}-status`}>New status *</label>
+            <select
+              id={`${prefix}-status`}
+              className="lc-select"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              required
+            >
+              <option value="">Select a status</option>
+              {CASE_STATUS_OPTIONS.filter((o) => o.value && o.value !== currentStatus).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            {fieldError("status")}
+          </div>
+        )}
+        <div className="lc-field lc-field--full">
+          <label className="lc-label" htmlFor={`${prefix}-text`}>
+            {isStatus ? "Note (optional)" : "Update *"}
+          </label>
+          <textarea
+            id={`${prefix}-text`}
+            className="lc-textarea lc-textarea--short"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            required={!isStatus}
+          />
+          {fieldError(textKey)}
+        </div>
+      </div>
+      <label className="lc-check">
+        <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />
+        Visible to client
+      </label>
+      {fieldError("is_client_visible")}
+      <p className="lc-form-note">{hint}</p>
+      <div className="lc-actions">
+        <button type="button" className="lc-btn" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+        <button type="submit" className="lc-btn lc-btn-primary" disabled={saving}>
+          {saving ? "Saving..." : isStatus ? "Save status" : "Post update"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Verify / Reject buttons for a pending document; rejecting asks for an optional reason. */
+function DocumentReview({ caseId, doc, onReviewed, onError }) {
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const review = async (status) => {
+    setBusy(true);
+    onError("");
+    try {
+      const updated = await reviewCaseDocument(caseId, doc.id, {
+        status,
+        note: status === "rejected" ? note.trim() : "",
+      });
+      onReviewed(updated);
+    } catch (err) {
+      const data = err.response?.data;
+      onError(
+        firstFieldError(data, "detail") ||
+          firstFieldError(data, "status") ||
+          firstFieldError(data, "note") ||
+          "Could not save the review. Please try again."
+      );
+      setBusy(false);
+    }
+  };
+
+  if (rejecting) {
+    return (
+      <div className="lc-reject">
+        <label className="lc-label" htmlFor={`reject-${doc.id}`}>
+          Reason (your client will see this)
+        </label>
+        <textarea
+          id={`reject-${doc.id}`}
+          className="lc-textarea lc-textarea--short"
+          maxLength={2000}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <div className="lc-row-actions">
+          <button
+            type="button"
+            className="lc-btn lc-btn-small lc-btn-danger"
+            onClick={() => review("rejected")}
+            disabled={busy}
+          >
+            {busy ? "Saving..." : "Reject document"}
+          </button>
+          <button
+            type="button"
+            className="lc-btn lc-btn-small"
+            onClick={() => setRejecting(false)}
+            disabled={busy}
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="lc-btn lc-btn-small"
+        onClick={() => review("verified")}
+        disabled={busy}
+        aria-label={`Verify ${doc.title}`}
+      >
+        <Check size={14} /> Verify
+      </button>
+      <button
+        type="button"
+        className="lc-btn lc-btn-small"
+        onClick={() => setRejecting(true)}
+        disabled={busy}
+        aria-label={`Reject ${doc.title}`}
+      >
+        <X size={14} /> Reject
+      </button>
+    </>
+  );
 }
 
 export default function LawyerCaseDetail() {
@@ -60,6 +414,11 @@ export default function LawyerCaseDetail() {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
+  // null, "new", or the id of the hearing being edited
+  const [hearingForm, setHearingForm] = useState(null);
+  // null, "status", or "update"
+  const [timelineForm, setTimelineForm] = useState(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [form, setForm] = useState({
     title: "",
     category: "",
@@ -142,6 +501,63 @@ export default function LawyerCaseDetail() {
     }
   };
 
+  const openHearingForm = (target) => {
+    setError("");
+    setSuccess("");
+    setHearingForm(target);
+  };
+
+  // Reload the case too: PostgreSQL recalculates next_hearing_at on every hearing change.
+  const handleHearingSaved = async (message) => {
+    try {
+      const [detail, h] = await Promise.all([getCase(id), getCaseHearings(id)]);
+      setCaseData(detail);
+      setHearings(h);
+      setSuccess(message);
+    } catch {
+      setError(`${message} The page could not be refreshed, so please reload it.`);
+    }
+    setHearingForm(null);
+  };
+
+  const openTimelineForm = (target) => {
+    setError("");
+    setSuccess("");
+    setTimelineForm(target);
+  };
+
+  const handleTimelineSaved = async (message) => {
+    try {
+      const [detail, u] = await Promise.all([getCase(id), getCaseUpdates(id)]);
+      setCaseData(detail);
+      setUpdates(u);
+      setSuccess(message);
+    } catch {
+      setError(`${message} The page could not be refreshed, so please reload it.`);
+    }
+    setTimelineForm(null);
+  };
+
+  const handleUploaded = async () => {
+    try {
+      setDocuments(await getCaseDocuments(id));
+      setSuccess("Document uploaded. Your client has been notified.");
+    } catch {
+      setError("Document uploaded, but the list could not be refreshed. Please reload the page.");
+    }
+    setUploadOpen(false);
+  };
+
+  const showDocumentError = (message) => {
+    setSuccess("");
+    setError(message);
+  };
+
+  const handleReviewed = (updated) => {
+    setDocuments((docs) => docs.map((d) => (d.id === updated.id ? updated : d)));
+    setSuccess(updated.status === "verified" ? "Document verified." : "Document rejected.");
+  };
+
   if (loading) {
     return (
       <main className="lc-page">
@@ -171,6 +587,8 @@ export default function LawyerCaseDetail() {
   }
 
   const now = Date.now();
+  // Lawyers who are only team members can view the case but not edit it.
+  const canEdit = Boolean(caseData) && user?.id === caseData.lawyer_id;
   const counts = {
     hearings: hearings.length,
     documents: documents.length,
@@ -211,8 +629,16 @@ export default function LawyerCaseDetail() {
                 <span className={`lc-badge lc-badge--${caseData.status}`}>
                   {CASE_STATUS_LABELS[caseData.status] || caseData.status}
                 </span>
-                {/* Lawyers who are only team members can view the case but not edit it. */}
-                {!editing && user?.id === caseData.lawyer_id && (
+                {!editing && canEdit && timelineForm !== "status" && (
+                  <button
+                    type="button"
+                    className="lc-btn"
+                    onClick={() => openTimelineForm("status")}
+                  >
+                    <RefreshCw size={14} /> Change status
+                  </button>
+                )}
+                {!editing && canEdit && timelineForm !== "status" && (
                   <button
                     type="button"
                     className="lc-btn"
@@ -261,6 +687,18 @@ export default function LawyerCaseDetail() {
                 </span>
               </div>
             </div>
+
+            {canEdit && timelineForm === "status" && (
+              <div className="lc-inline-form">
+                <h3 className="lc-form-title">Change status</h3>
+                <TimelineForm
+                  caseId={id}
+                  currentStatus={caseData.status}
+                  onSaved={handleTimelineSaved}
+                  onCancel={() => setTimelineForm(null)}
+                />
+              </div>
+            )}
 
             {!editing && caseData.narrative && (
               <p style={{ margin: "16px 0 0", color: "#cbd5e1", fontSize: 14, lineHeight: 1.65 }}>
@@ -398,6 +836,28 @@ export default function LawyerCaseDetail() {
 
           {tab === "hearings" && (
             <section role="tabpanel" aria-label="Hearings">
+              {canEdit && hearingForm !== "new" && (
+                <div className="lc-section-actions">
+                  <button
+                    type="button"
+                    className="lc-btn lc-btn-primary"
+                    onClick={() => openHearingForm("new")}
+                  >
+                    <Plus size={16} /> Add hearing
+                  </button>
+                </div>
+              )}
+              {canEdit && hearingForm === "new" && (
+                <div className="lc-panel">
+                  <h3 className="lc-form-title">Add hearing</h3>
+                  <HearingForm
+                    caseId={id}
+                    hearing={null}
+                    onSaved={handleHearingSaved}
+                    onCancel={() => setHearingForm(null)}
+                  />
+                </div>
+              )}
               {hearings.length === 0 ? (
                 <div className="lc-state">
                   <Gavel size={28} color="#8fa1c2" />
@@ -407,6 +867,19 @@ export default function LawyerCaseDetail() {
               ) : (
                 <div className="lc-timeline">
                   {hearings.map((h) => {
+                    if (canEdit && hearingForm === h.id) {
+                      return (
+                        <article key={h.id} className="lc-timeline-item">
+                          <h3 className="lc-form-title">Edit hearing</h3>
+                          <HearingForm
+                            caseId={id}
+                            hearing={h}
+                            onSaved={handleHearingSaved}
+                            onCancel={() => setHearingForm(null)}
+                          />
+                        </article>
+                      );
+                    }
                     const upcoming =
                       h.status === "scheduled" && new Date(h.hearing_at).getTime() >= now;
                     return (
@@ -425,11 +898,29 @@ export default function LawyerCaseDetail() {
                             <span className={`lc-badge lc-badge--${h.status}`}>
                               {HEARING_STATUS_LABELS[h.status] || h.status}
                             </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                className="lc-btn lc-btn-small"
+                                onClick={() => openHearingForm(h.id)}
+                              >
+                                <Pencil size={13} /> Edit
+                              </button>
+                            )}
                           </div>
                         </div>
                         <p style={{ margin: "8px 0 0", color: "#cbd5e1", fontSize: 14 }}>
                           {h.purpose || "Court hearing"}
                         </p>
+                        {(h.courtroom || h.bench || h.cause_list_item != null) && (
+                          <div className="lc-timeline-sub">
+                            {h.courtroom && <span>Courtroom: {h.courtroom}</span>}
+                            {h.bench && <span>Bench: {h.bench}</span>}
+                            {h.cause_list_item != null && (
+                              <span>Cause list item: #{h.cause_list_item}</span>
+                            )}
+                          </div>
+                        )}
                         {h.outcome && (
                           <p style={{ margin: "8px 0 0", color: "#93c5fd", fontSize: 13 }}>
                             <strong>Outcome:</strong> {h.outcome}
@@ -445,6 +936,28 @@ export default function LawyerCaseDetail() {
 
           {tab === "documents" && (
             <section role="tabpanel" aria-label="Documents">
+              {canEdit && !uploadOpen && (
+                <div className="lc-section-actions">
+                  <button
+                    type="button"
+                    className="lc-btn lc-btn-primary"
+                    onClick={() => {
+                      setError("");
+                      setSuccess("");
+                      setUploadOpen(true);
+                    }}
+                  >
+                    <Upload size={16} /> Upload document
+                  </button>
+                </div>
+              )}
+              {canEdit && uploadOpen && (
+                <DocumentUploadForm
+                  caseId={id}
+                  onUploaded={handleUploaded}
+                  onCancel={() => setUploadOpen(false)}
+                />
+              )}
               {documents.length === 0 ? (
                 <div className="lc-state">
                   <FileText size={28} color="#8fa1c2" />
@@ -460,6 +973,7 @@ export default function LawyerCaseDetail() {
                         <th>Type</th>
                         <th>Status</th>
                         <th>Uploaded</th>
+                        <th>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -471,15 +985,38 @@ export default function LawyerCaseDetail() {
                               {formatFileSize(doc.size_bytes)}
                               {doc.page_count ? ` · ${doc.page_count} pages` : ""}
                             </div>
+                            <div style={{ fontSize: 12, color: "var(--mut)" }}>
+                              Uploaded by {doc.uploaded_by_name}
+                            </div>
                           </td>
                           <td>{doc.category || "—"}</td>
                           <td>
                             <span className={`lc-badge lc-badge--${doc.status}`}>
                               {DOCUMENT_STATUS_LABELS[doc.status] || doc.status}
                             </span>
+                            {doc.review_note && (
+                              <div className="case-doc-note">{doc.review_note}</div>
+                            )}
                           </td>
                           <td style={{ whiteSpace: "nowrap" }}>
                             {formatDhakaDate(doc.uploaded_at)}
+                          </td>
+                          <td>
+                            <div className="lc-row-actions">
+                              <DocumentDownloadButton
+                                caseId={id}
+                                doc={doc}
+                                onError={showDocumentError}
+                              />
+                              {canEdit && doc.status === "pending_review" && (
+                                <DocumentReview
+                                  caseId={id}
+                                  doc={doc}
+                                  onReviewed={handleReviewed}
+                                  onError={showDocumentError}
+                                />
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -492,6 +1029,27 @@ export default function LawyerCaseDetail() {
 
           {tab === "updates" && (
             <section role="tabpanel" aria-label="Updates">
+              {canEdit && timelineForm !== "update" && (
+                <div className="lc-section-actions">
+                  <button
+                    type="button"
+                    className="lc-btn lc-btn-primary"
+                    onClick={() => openTimelineForm("update")}
+                  >
+                    <Plus size={16} /> Add update
+                  </button>
+                </div>
+              )}
+              {canEdit && timelineForm === "update" && (
+                <div className="lc-panel">
+                  <h3 className="lc-form-title">Add update</h3>
+                  <TimelineForm
+                    caseId={id}
+                    onSaved={handleTimelineSaved}
+                    onCancel={() => setTimelineForm(null)}
+                  />
+                </div>
+              )}
               {updates.length === 0 ? (
                 <div className="lc-state">
                   <MessageSquareText size={28} color="#8fa1c2" />
@@ -506,11 +1064,20 @@ export default function LawyerCaseDetail() {
                         <small style={{ color: "var(--mut)" }}>
                           {formatDhakaDateTime(upd.created_at)} (BST)
                         </small>
-                        <span className="lc-badge">
+                        <span
+                          className={`lc-badge ${upd.is_client_visible ? "lc-badge--verified" : ""}`}
+                        >
                           {upd.is_client_visible ? "Client-visible" : "Internal"}
                         </span>
                       </div>
-                      <p style={{ margin: "8px 0 0", color: "var(--tx)", fontSize: 14 }}>
+                      <p
+                        style={{
+                          margin: "8px 0 0",
+                          color: "var(--tx)",
+                          fontSize: 14,
+                          whiteSpace: "pre-line",
+                        }}
+                      >
                         {upd.message}
                       </p>
                     </article>
