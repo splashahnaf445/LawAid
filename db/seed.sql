@@ -9,7 +9,7 @@ SET search_path = lawaid, public;
 BEGIN;
 
 -- deterministic UUID helper:  pg_temp.u('a0', 5) -> a0000000-0000-7000-8000-000000000005
-CREATE FUNCTION pg_temp.u(p text, n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS
+CREATE OR REPLACE FUNCTION pg_temp.u(p text, n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS
 $$ SELECT (p || '000000-0000-7000-8000-' || lpad(n::text, 12, '0'))::uuid $$;
 -- prefixes: a0 users | b0 slots | c0 appointments | e0 cases | e1 hearings | e2 documents | f0 conversations | f1 ai conversations
 
@@ -482,6 +482,9 @@ INSERT INTO system_settings (key, value, description, updated_by) VALUES
 -- ---------------------------------------------------------------------
 SELECT setval(pg_get_serial_sequence('lawaid.courts', 'id'),          (SELECT max(id) FROM lawaid.courts));
 SELECT setval(pg_get_serial_sequence('lawaid.practice_areas', 'id'),  (SELECT max(id) FROM lawaid.practice_areas));
+
+UPDATE users SET password_hash = 'bcrypt$' || substr(password_hash, 7) WHERE password_hash LIKE 'bcrypt$2%';
+UPDATE users SET password_hash = 'bcrypt$' || password_hash            WHERE password_hash LIKE '$2%';
 
 COMMIT;
 

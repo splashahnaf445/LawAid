@@ -1,6 +1,10 @@
 from django.urls import path
 
-from .messaging_views import ConversationListView, ConversationMessagesView
+from .messaging_views import (
+    ConversationListView,
+    ConversationMessagesView,
+    MessageAttachmentView,
+)
 from .views import (
     AcceptAppointmentView,
     AcceptRescheduleView,
@@ -29,4 +33,9 @@ urlpatterns = [
     path('lawyers/<uuid:lawyer_id>/slots/', LawyerOpenSlotsView.as_view(), name='lawyer-open-slots'),
     path('conversations/', ConversationListView.as_view(), name='conversation-list'),
     path('conversations/<uuid:pk>/messages/', ConversationMessagesView.as_view(), name='conversation-messages'),
+    path(
+        'conversations/<uuid:pk>/messages/<uuid:message_id>/attachment/',
+        MessageAttachmentView.as_view(),
+        name='message-attachment',
+    ),
 ]
