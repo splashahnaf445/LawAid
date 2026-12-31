@@ -156,3 +156,21 @@ class ClientActionView(APIView):
                     "VALUES (%s, 'admin', %s, 'user', %s, %s::jsonb)",
                     [str(request.user.id), f"client.{action}", str(pk), json.dumps({"reason": reason})])
         return Response(client_data(user))
+
+class VerificationStatsView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def get(self, request):
+        return Response(rows("""
+            SELECT
+              (SELECT count(*) FROM lawyer_profiles
+                WHERE verification_status = 'pending') AS pending,
+              (SELECT count(*) FROM lawyer_profiles
+                WHERE verification_status = 'approved') AS verified,
+              (SELECT count(DISTINCT lawyer_id) FROM lawyer_verification_documents
+                WHERE status = 'rejected'
+                  AND reviewed_at >= date_trunc('month', now())) AS rejected_this_month,
+              (SELECT round((avg(extract(epoch FROM reviewed_at - submitted_at)) / 3600)::numeric, 1)
+                 FROM lawyer_verification_documents
+                WHERE reviewed_at IS NOT NULL) AS avg_review_hours
+        """)[0])

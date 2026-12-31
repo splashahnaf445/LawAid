@@ -5,7 +5,7 @@ import { ROLE_HOME } from './auth/roles'
 import ClientLayout from './components/ClientLayout'
 import Footer from './components/Footer.jsx'
 import Navbar from './components/Navbar.jsx'
-import AdminVerification from './pages/AdminVerification.jsx'
+import LawyerVerification from './pages/admin/LawyerVerification'
 import Landing from './pages/Landing.jsx'
 import Lawyers from './pages/Lawyers.jsx'
 import Login from './pages/Login.jsx'
@@ -89,14 +89,7 @@ function AppRoutes() {
 
       {/* Lawyer directory and admin verification queue */}
       <Route path="/lawyers" element={<VerificationLayout><Lawyers onNavigate={onNavigate} /></VerificationLayout>} />
-      <Route
-        path="/admin/verification"
-        element={(
-          <VerificationLayout>
-            <AdminVerification currentUser={user} onNavigate={onNavigate} />
-          </VerificationLayout>
-        )}
-      />
+
 
       {/* Saker (SYS-19): protected areas */}
       <Route element={<ProtectedRoute roles={['client']} />}>
@@ -128,6 +121,7 @@ function AppRoutes() {
           {['appointments', 'payments', 'complaints', 'reviews'].map((p) => (
             <Route key={p} path={`/admin/${p}`} element={<ComingSoon title={p} />} />
           ))}
+        <Route path="/admin/verification" element={<LawyerVerification />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

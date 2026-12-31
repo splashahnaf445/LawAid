@@ -27,3 +27,9 @@
 .ad-modal { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 16px; z-index: 20; }
 .ad-modal .ad-card { width: min(460px, 100%); max-height: 90vh; overflow: auto; }
 .ad-modal select { width: 100%; margin-bottom: 16px; }
+.ad-scroll { overflow-x: auto; }
+.ad-table { width: 100%; border-collapse: collapse; }
+.ad-table th, .ad-table td { text-align: left; padding: 12px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.ad-table .ad-btn { margin: 0 6px 6px 0; }
+.ad-btn.on { border-color: var(--amber); color: var(--amber); }
+.ad-modal .ad-card.wide { width: min(900px, 100%); }

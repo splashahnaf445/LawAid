@@ -3,7 +3,7 @@ from django.urls import path, include
 from django.http import JsonResponse
 from rest_framework_simplejwt.views import TokenRefreshView
 from accounts.views import CustomTokenObtainPairView
-from accounts.admin_views import AdminDashboardView
+from accounts.admin_views import AdminDashboardView, VerificationStatsView
 from accounts.admin_views import (
     AdminDashboardView, ClientActionView, ClientDetailView, ClientListView,
 )
@@ -39,4 +39,5 @@ urlpatterns = [
     path('api/admin/clients/', ClientListView.as_view()),
     path('api/admin/clients/<uuid:pk>/', ClientDetailView.as_view()),
     path('api/admin/clients/<uuid:pk>/<str:action>/', ClientActionView.as_view()),
+    path('api/admin/verification-stats/', VerificationStatsView.as_view()),
 ]
